@@ -13,6 +13,7 @@ import { Auth, ROLE, setManagers, setEngineers, setMasters, setTesters, tidyEmai
 import { standing } from './access.js';
 import { signInForm, focusSignIn, readAccess, notListed, offerManager, watchRole, hubDownCard } from './sign-in.js';
 import { savedCopyAllowed, hubNote } from './hub-bridge.js';
+import { jobFrom, importDone, dialogsClosed } from './hub-job.js';
 import { prefs, showTestMode, isNotAvailable, NOT_AVAILABLE, isTestMode, carryFlag } from './test-mode.js';
 import { VERSION } from './version.js';
 import { wireHelp } from './help.js';
@@ -171,6 +172,7 @@ let savedFor = null;
   wireAuth();
   watchDialogs();
   whenClosed(flushDeferredRebuild);
+  whenClosed(dialogsClosed);
   showTestMode();
 
   // THE DEVICE FIRST. The copy this device last loaded is drawn while sign-in
@@ -463,6 +465,7 @@ async function start(st) {
   // nothing loaded. It used to be hidden behind the drop zone, which meant the
   // only way to see the app was to already have data in it.
   showImportPage(!state.rows);
+  openAtJob();
   watch.done();
   keepWatch({ what: 'Board', onLink: (cb) => Store.onLink(cb) });
   boardConfirmed = true;
@@ -1070,9 +1073,19 @@ async function commitImport() {
   // Saved on this device only, or in test mode, it reached nobody else.
   if (shared && filed) {
     const reach = Store.mode === 'firestore' && !isTestMode() ? 'imported and shared' : 'imported';
-    toast(`Export ${reach}: ${count(orders, 'production order')}`
-      + `${leaving.length ? `, ${count(leaving.length, 'job')} moved to History` : ''}.`, 6000);
+    const said = `Export ${reach}: ${count(orders, 'production order')}`
+      + `${leaving.length ? `, ${count(leaving.length, 'job')} moved to History` : ''}.`;
+    toast(said, 6000);
+    // Opened from the hub's card: its panel closes with the same words (hub-job.js).
+    importDone(said, { hub: Auth.hub, open: dialogOpen });
   }
+}
+
+/** Opened for one job from the hub's card, a manager's board up: the import page, or the print view. */
+function openAtJob() {
+  const job = jobFrom();
+  if (job === 'import') showImportPage(true);
+  else if (job === 'print' && state.rows) { showImportPage(false); showTab('print'); }
 }
 
 /**

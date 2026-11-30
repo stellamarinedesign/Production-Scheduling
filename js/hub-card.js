@@ -26,6 +26,13 @@ import { toDateOnly, toISO, today } from './transform.js';
 const BOARD = '/Production-Scheduling/';
 const SHOWN = 3;                                     // what the hub draws
 const FOR = ['manager', 'tester', 'floor'];
+// A manager's two jobs, each opened over the hub's front page at that job
+// (hub-job.js). A tester's too: theirs stay in test mode. The floor has none.
+const JOBS_FOR = ['manager', 'tester'];
+const JOBS = [
+  { label: 'Import', href: `${BOARD}?do=import`, panel: true },
+  { label: 'Print board', href: `${BOARD}?do=print`, panel: true },
+];
 
 /** A job's due date as yyyy-mm-dd, from the floor's dd/mm/yyyy; null for stock. */
 const dueOf = (j) => (j?.is_stock ? null : toISO(toDateOnly(j?.due_display)));
@@ -66,5 +73,6 @@ export async function card({ db, fs, role }) {
     const rec = snap.docs[0]?.data() ?? null;
     board = rec ? floorBoard({ jobs: rec.jobs ?? [] }, rec) : null;
   }
-  return cardFrom(board);
+  const out = cardFrom(board);
+  return JOBS_FOR.includes(role) ? { ...out, actions: JOBS.map((a) => ({ ...a })) } : out;
 }
