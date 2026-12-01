@@ -3,8 +3,10 @@
 // The board's card on the hub (hub-card.js) has two buttons for a manager:
 // Import and Print board. Each opens the board in a panel over the hub's
 // front page, at that job: `?do=import` the import page, `?do=print` the
-// print view. A browser opens no file picker and no print dialog by itself,
-// so the person still presses once on arrival.
+// print view. In the panel the board's header and sidebar are left out
+// (style.css), so the print view is the whole page. A browser opens no file
+// picker and no print dialog by itself, so the person still presses once on
+// arrival.
 //
 // AN IMPORT SAVED TELLS THE HUB (Hub.done): it closes the panel, says what
 // the board said, and reads the card again. Not before the questions the
