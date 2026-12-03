@@ -1032,6 +1032,13 @@ body.role-floor .bd { grid-template-columns: minmax(0, 1fr); }
   background: var(--surface); border-right: 1px solid var(--border);
 }
 .bd-main { min-width: 0; max-width: 1720px; padding: 16px 22px 60px; }
+/* Open over the hub's front page for one job (hub-job.js): the panel has a bar
+   of its own, so the board's header is left out, and so are the sidebar and the
+   phone's menu: the panel is for that job, the print view the page itself
+   (Pete, 2 Dec 2026). The hub marks the page. */
+[data-hub-panel] #appShell > header,
+[data-hub-panel] .bd-side, [data-hub-panel] .bd-scrim, [data-hub-panel] .view-head { display: none; }
+[data-hub-panel] .bd { grid-template-columns: minmax(0, 1fr); }
 /* Past its widest, the column sits in the middle of the room beside the sidebar,
    not against it (Pete, 27 Nov 2026). Screen only: print is untouched. */
 @media screen { .bd-main { width: 100%; justify-self: center; } }
