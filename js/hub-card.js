@@ -33,6 +33,12 @@ const JOBS = [
   { label: 'Import', href: `${BOARD}?do=import`, panel: true },
   { label: 'Print board', href: `${BOARD}?do=print`, panel: true },
 ];
+// THE CHART, a tester's first while Pete tries it on the hub (4 Dec 2026):
+// the orders due each day of this week as bars, today marked. The hub draws
+// it (its js/chart.js); the card sends the numbers, from what it has read.
+const CHART_FOR = ['tester'];
+const DAY_MS = 86400000;
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 /** A job's due date as yyyy-mm-dd, from the floor's dd/mm/yyyy; null for stock. */
 const dueOf = (j) => (j?.is_stock ? null : toISO(toDateOnly(j?.due_display)));
@@ -63,6 +69,38 @@ export function cardFrom(board, asOf = today()) {
   };
 }
 
+/**
+ * The orders due each day of this week, as the hub's bars: Monday to Friday,
+ * and a Saturday or Sunday only when something is due on it. Today is marked.
+ * At a weekend the week is the coming one, its work days all ahead. An order
+ * still open from earlier in the week stays on its day; one from before the
+ * week is in the card's late count instead. Stock builds have no due date and
+ * are not here. Pure.
+ * @param {{jobs?: Array}} board
+ * @param {{y: number, m: number, d: number}} [asOf]  today, a calendar day
+ */
+export function weekChart(board, asOf = today()) {
+  const at = Date.UTC(asOf.y, asOf.m - 1, asOf.d);
+  const dow = new Date(at).getUTCDay();
+  const weekend = dow === 0 || dow === 6;
+  const monday = at + (dow === 0 ? 1 : dow === 6 ? 2 : 1 - dow) * DAY_MS;
+  const now = toISO(asOf);
+  const due = new Map();
+  for (const j of board?.jobs ?? []) {
+    const d = dueOf(j);
+    if (d) due.set(d, (due.get(d) ?? 0) + 1);
+  }
+  const bars = [];
+  for (let i = 0; i < 7; i++) {
+    const t = new Date(monday + i * DAY_MS);
+    const iso = toISO({ y: t.getUTCFullYear(), m: t.getUTCMonth() + 1, d: t.getUTCDate() });
+    const value = due.get(iso) ?? 0;
+    if (i >= 5 && !value) continue;
+    bars.push({ label: DAYS[t.getUTCDay()], value, ...(iso === now ? { now: true } : {}) });
+  }
+  return { kind: 'bars', title: weekend ? 'Orders due next week' : 'Orders due this week', unit: 'orders', bars };
+}
+
 /** Read by the hub page. Throws on failure: the hub says "not available" and carries on. */
 export async function card({ db, fs, role }) {
   if (!FOR.includes(role)) return null;
@@ -74,5 +112,6 @@ export async function card({ db, fs, role }) {
     board = rec ? floorBoard({ jobs: rec.jobs ?? [] }, rec) : null;
   }
   const out = cardFrom(board);
+  if (CHART_FOR.includes(role)) out.chart = weekChart(board);
   return JOBS_FOR.includes(role) ? { ...out, actions: JOBS.map((a) => ({ ...a })) } : out;
 }
