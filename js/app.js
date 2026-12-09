@@ -1046,7 +1046,7 @@ async function commitImport() {
   queueImportQuestions({ all: true });
 
   // What the ERP moved on each job, and the jobs it added, into each job's
-  // change history. After the commit and never awaited: see logImportChanges.
+  // order history. After the commit and never awaited: see logImportChanges.
   logImportChanges(diff, { board: state.board, by: Auth.user?.email ?? 'local',
     importAt: state.source.retrievedAt, toast: toastFailed });
 

@@ -220,6 +220,7 @@
 <link rel="modulepreload" href="js/boot.js?v=2026-12-10.1">
 <link rel="modulepreload" href="js/firebase.js?v=2026-12-10.1">
 <link rel="modulepreload" href="js/hub-bridge.js?v=2026-12-10.1">
+<link rel="modulepreload" href="js/board-shell.js?v=2026-12-10.1">
 <link rel="modulepreload" href="js/press.js?v=2026-12-10.1">
 <link rel="modulepreload" href="js/transform.js?v=2026-12-10.1">
 <link rel="modulepreload" href="js/vessel-codes.js?v=2026-12-10.1">
@@ -254,9 +255,14 @@
 </header>
 
 <main>
+  <!-- Where the list came from, as the board says it of its export: the file,
+       the ERP's own date, when it was loaded and by whom, and how old. -->
   <div class="provenance" id="provenance">
-    <span>ERP data exported <b id="partsAsOf">—</b></span>
-    <span class="stale-note" id="partsStale" hidden></span>
+    <span id="partsSourceAt" hidden>Source <b class="src" id="partsSource">—</b></span>
+    <span>Exported <b id="partsAsOf">—</b></span>
+    <span id="partsWhenAt" hidden>Retrieved <b id="partsWhen">—</b></span>
+    <span class="by" id="partsBy" hidden>Uploaded by <b></b></span>
+    <span class="age" id="partsAge"></span>
     <span class="spacer" style="margin-left:auto"></span>
     <span id="storeMode"></span>
     <span id="pageVersion" title="Which build is on screen. If this is not the version you were told to expect, the browser is holding an old copy — reload with Ctrl+Shift+R."></span>
@@ -268,133 +274,159 @@
   </div>
 
   <!-- THE SIZE OF WHAT IS COMING, when nothing is saved on this device yet:
-       the tabs, the search box, the pills and a page of results, swept slowly
-       while loading. Removed with the line above. -->
-  <div id="bootSkeleton" class="skeleton" aria-hidden="true">
-    <div class="sk-line sk-tabs sk-tabs-parts"></div>
-    <div class="sk-line sk-search"></div>
-    <div class="sk-line sk-pills"></div>
-    <div class="sk-line sk-part" style="--w: 48%"></div>
-    <div class="sk-line sk-part" style="--w: 36%"></div>
-    <div class="sk-line sk-part" style="--w: 55%"></div>
-    <div class="sk-line sk-part" style="--w: 30%"></div>
-    <div class="sk-line sk-part" style="--w: 44%"></div>
-    <div class="sk-line sk-part" style="--w: 39%"></div>
-  </div>
-
-  <div class="state" id="partsDenied" hidden></div>
-
-  <div class="fault load-fault" id="partsFault" role="alert" hidden></div>
-
-  <div class="state" id="partsEmpty" hidden>
-    <strong>No part list loaded yet</strong>
-    The list comes from the ERP's Stock Items export, once it is imported.
-  </div>
-
-  <div class="tabs" id="partsTabs" hidden>
-    <button class="tab" id="ptSearchBtn" aria-current="page">Search</button>
-    <button class="tab" id="ptMaterialsBtn">Materials</button>
-    <button class="tab staff-only" id="ptFixBtn">Corrections</button>
-    <button class="tab manager-only" id="ptImportBtn">Import</button>
-    <span class="held-note staff-only">Latest part list not yet loaded</span>
-  </div>
-
-  <!-- ============ SEARCH ============ -->
-  <section id="ptSearch" hidden>
-    <div class="search-bar">
-      <input type="search" id="q" placeholder="Code or description" aria-label="Code or description"
-             autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="search" enterkeyhint="search">
-    </div>
-    <div class="pills" id="familyPills"></div>
-    <div class="pills pills-bin">
-      <button class="pill on" data-bin="all" aria-pressed="true">All</button>
-      <button class="pill" data-bin="with" aria-pressed="false">With bin</button>
-      <button class="pill" data-bin="without" aria-pressed="false">No bin</button>
-      <span class="spacer"></span>
-      <button class="pill" id="binFirst" aria-pressed="false">Bin first</button>
-      <button class="pill" id="byDesc" aria-pressed="false">By description</button>
-    </div>
-    <div class="results-bar">
-      <span class="results-meta" id="resultsMeta"></span>
-      <button class="mini" id="resultsAll" hidden></button>
-      <span class="held-note">Latest part list not yet loaded</span>
-      <span class="spacer"></span>
-      <button class="mini" id="xlsxAll">Download Excel</button>
-    </div>
-    <div class="results-head" id="resultsHead" hidden>
-      <span>Code</span><span>Description</span><span>Type</span><span>Source</span><span>Unit</span><span>Bin</span>
-    </div>
-    <div id="results"></div>
-  </section>
-
-  <!-- ============ MATERIALS ============ -->
-  <section id="ptMaterials" hidden>
-    <div class="search-bar">
-      <input type="search" id="mq" placeholder="Size, material or form" aria-label="Size, material or form"
-             autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="search" enterkeyhint="search">
-    </div>
-    <div class="pills" id="matPills"></div>
-    <div class="pills pills-sub" id="subPills"></div>
-    <div class="fault load-fault" id="matFault" role="alert" hidden></div>
-    <div class="results-bar">
-      <span class="results-meta" id="mResultsMeta"></span>
-      <button class="mini" id="mResultsAll" hidden></button>
-      <span class="spacer"></span>
-      <span class="results-meta" id="matAsOf"></span>
-    </div>
-    <div class="results-head" id="mResultsHead" hidden>
-      <span>Code</span><span>Description</span><span>Material</span><span>Form</span><span>Unit</span><span>Bin</span>
-    </div>
-    <div class="state" id="matEmpty" hidden>
-      <strong>No materials sheet loaded yet</strong>
-      Which parts are materials, and of what kind, comes from the material
-      ordering app's sheet, once it is imported.
-    </div>
-    <div id="mresults"></div>
-  </section>
-
-  <!-- ============ CORRECTIONS ============ -->
-  <section id="ptFix" hidden>
-    <div class="view-bar">
-      <span class="hint">What the ERP needs changed. The app shows the corrected value until the next export agrees.</span>
-      <span class="spacer"></span>
-      <button class="mini" id="copyFix">Copy list</button>
-      <button class="mini" id="csvFix">Download CSV</button>
-      <button class="mini" id="loadFix">Load file…</button>
-      <input type="file" id="fixFile" accept=".json,application/json" hidden>
-    </div>
-    <div id="fixLoad" class="import-review" hidden></div>
-    <div id="reviewQueue"></div>
-    <div id="fixList"></div>
-  </section>
-
-  <!-- ============ IMPORT ============ -->
-  <section id="ptImport" hidden>
-    <div class="flag-note" id="partsReimport" hidden>
-      The list on this page was loaded before type, unit and source were kept.
-      Import the export again to fill them in — nothing else changes.
-    </div>
-    <div id="dropZone" role="button" tabindex="0" aria-labelledby="dropTitle" aria-describedby="dropHint">
-      <strong id="dropTitle">Drop the Stock Items export here</strong>
-      <div class="hint" id="dropHint">
-        <code>Stock Items YYYYMMDD.xlsx</code> — or click to choose a file.<br>
-        Only the code, description, type, unit, source and bin are read. Prices and everything else never leave this browser.
+       the sidebar (on a phone its strip), the search box, the pills and a
+       card of results, their corners as the page draws them, standing
+       still. Removed with the line above. -->
+  <div id="bootSkeleton" class="skeleton sk-frame" aria-hidden="true">
+      <div class="sk-side">
+        <i style="--w: 34%"></i><i style="--w: 46%"></i><i style="--w: 54%"></i>
+        <hr>
+        <i class="sk-key"></i>
       </div>
-      <input type="file" id="partsFile" accept=".xlsx,.xls" hidden>
-    </div>
-    <div id="partsReview" hidden></div>
-    <div id="partsAfter" hidden></div>
-
-    <div id="matDropZone" class="drop-zone" role="button" tabindex="0" aria-labelledby="matDropTitle" aria-describedby="matDropHint">
-      <strong id="matDropTitle">Drop the materials sheet here</strong>
-      <div class="hint" id="matDropHint">
-        <code>materials.csv</code> from the material ordering app, or its catalogue export &mdash; or click to choose a file.<br>
-        Part Code, Category, Subcategory and Quantity Type are read; the description only stands in for a code the part list lacks.
+      <div class="sk-body">
+        <div class="sk-line sk-strip"><i style="--w: 64px"></i><i style="--w: 84px"></i><i style="--w: 96px"></i></div>
+        <div class="sk-search"></div>
+        <div class="sk-line sk-pills"><i style="--w: 74px"></i><i style="--w: 58px"></i><i style="--w: 70px"></i><i style="--w: 60px"></i><i style="--w: 66px"></i><i style="--w: 58px"></i><i style="--w: 62px"></i><i style="--w: 60px"></i><i style="--w: 64px"></i><i style="--w: 56px"></i></div>
+        <div class="sk-line sk-pills"><i style="--w: 44px"></i><i style="--w: 84px"></i><i style="--w: 72px"></i><i style="--w: 80px"></i><i style="--w: 112px"></i></div>
+        <div class="sk-line sk-count"><i style="--w: 76px"></i><b></b><i class="sk-btn" style="--w: 116px"></i></div>
+        <div class="sk-card">
+          <div class="sk-line sk-row"><i style="--w: 76px"></i><i style="--w: 48%"></i><b></b><i style="--w: 60px"></i><i class="sk-btn" style="--w: 74px"></i></div>
+          <div class="sk-line sk-row"><i style="--w: 76px"></i><i style="--w: 36%"></i><b></b><i style="--w: 60px"></i><i class="sk-btn" style="--w: 74px"></i></div>
+          <div class="sk-line sk-row"><i style="--w: 76px"></i><i style="--w: 55%"></i><b></b><i style="--w: 60px"></i><i class="sk-btn" style="--w: 74px"></i></div>
+          <div class="sk-line sk-row"><i style="--w: 76px"></i><i style="--w: 30%"></i><b></b><i style="--w: 60px"></i><i class="sk-btn" style="--w: 74px"></i></div>
+          <div class="sk-line sk-row"><i style="--w: 76px"></i><i style="--w: 44%"></i><b></b><i style="--w: 60px"></i><i class="sk-btn" style="--w: 74px"></i></div>
+          <div class="sk-line sk-row"><i style="--w: 76px"></i><i style="--w: 39%"></i><b></b><i style="--w: 60px"></i><i class="sk-btn" style="--w: 74px"></i></div>
+          <div class="sk-line sk-row"><i style="--w: 76px"></i><i style="--w: 51%"></i><b></b><i style="--w: 60px"></i><i class="sk-btn" style="--w: 74px"></i></div>
+          <div class="sk-line sk-row"><i style="--w: 76px"></i><i style="--w: 33%"></i><b></b><i style="--w: 60px"></i><i class="sk-btn" style="--w: 74px"></i></div>
+        </div>
       </div>
-      <input type="file" id="matFile" accept=".csv,text/csv" hidden>
+  </div>
+
+  <!-- THE VIEWS DOWN A SIDEBAR, the board's and the codes' grey panel (Pete,
+       10 Dec 2026): Search and Materials, Corrections; then Import apart,
+       outlined as the board's is. On a phone, the strip of tabs it was. -->
+  <div class="bd parts-bd">
+    <nav class="bd-side" id="partsTabs" aria-label="Views" hidden>
+      <div class="side-sec">
+        <button class="side-item" id="ptSearchBtn" aria-current="page"><span class="nm">Search</span></button>
+        <button class="side-item" id="ptMaterialsBtn"><span class="nm">Materials</span></button>
+        <button class="side-item staff-only" id="ptFixBtn"><span class="nm">Corrections</span></button>
+      </div>
+      <div class="side-sec side-keys manager-only">
+        <button class="side-item side-key manager-only" id="ptImportBtn"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg><span class="nm">Import</span></button>
+      </div>
+    </nav>
+    <div class="bd-main parts-main">
+    <div class="held-note parts-held staff-only">Latest part list not yet loaded</div>
+
+    <div class="state" id="partsDenied" hidden></div>
+
+    <div class="fault load-fault" id="partsFault" role="alert" hidden></div>
+
+    <div class="state" id="partsEmpty" hidden>
+      <strong>No part list loaded yet</strong>
+      The list comes from the ERP's Stock Items export, once it is imported.
     </div>
-    <div id="matReview" hidden></div>
-  </section>
+
+
+    <!-- ============ SEARCH ============ -->
+    <section id="ptSearch" hidden>
+      <div class="search-bar">
+        <input type="search" id="q" placeholder="Code or description" aria-label="Code or description"
+               autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="search" enterkeyhint="search">
+      </div>
+      <div class="pills" id="familyPills"></div>
+      <div class="pills pills-bin">
+        <button class="pill on" data-bin="all" aria-pressed="true">All</button>
+        <button class="pill" data-bin="with" aria-pressed="false">With bin</button>
+        <button class="pill" data-bin="without" aria-pressed="false">No bin</button>
+        <span class="spacer"></span>
+        <button class="pill" id="binFirst" aria-pressed="false">Bin first</button>
+        <button class="pill" id="byDesc" aria-pressed="false">By description</button>
+      </div>
+      <div class="results-bar">
+        <span class="results-meta" id="resultsMeta"></span>
+        <button class="mini" id="resultsAll" hidden></button>
+        <span class="held-note">Latest part list not yet loaded</span>
+        <span class="spacer"></span>
+        <button class="mini" id="xlsxAll">Download Excel</button>
+      </div>
+      <div class="results-head" id="resultsHead" hidden>
+        <span>Code</span><span>Description</span><span>Type</span><span>Source</span><span>Unit</span><span>Bin</span>
+      </div>
+      <div id="results"></div>
+    </section>
+
+    <!-- ============ MATERIALS ============ -->
+    <section id="ptMaterials" hidden>
+      <div class="search-bar">
+        <input type="search" id="mq" placeholder="Size, material or form" aria-label="Size, material or form"
+               autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="search" enterkeyhint="search">
+      </div>
+      <div class="pills" id="matPills"></div>
+      <div class="pills pills-sub" id="subPills"></div>
+      <div class="fault load-fault" id="matFault" role="alert" hidden></div>
+      <div class="results-bar">
+        <span class="results-meta" id="mResultsMeta"></span>
+        <button class="mini" id="mResultsAll" hidden></button>
+        <span class="spacer"></span>
+        <span class="results-meta" id="matAsOf"></span>
+      </div>
+      <div class="results-head" id="mResultsHead" hidden>
+        <span>Code</span><span>Description</span><span>Material</span><span>Form</span><span>Unit</span><span>Bin</span>
+      </div>
+      <div class="state" id="matEmpty" hidden>
+        <strong>No materials sheet loaded yet</strong>
+        Which parts are materials, and of what kind, comes from the material
+        ordering app's sheet, once it is imported.
+      </div>
+      <div id="mresults"></div>
+    </section>
+
+    <!-- ============ CORRECTIONS ============ -->
+    <section id="ptFix" hidden>
+      <div class="view-bar">
+        <span class="hint">What the ERP needs changed. The app shows the corrected value until the next export agrees.</span>
+        <span class="spacer"></span>
+        <button class="mini" id="copyFix">Copy list</button>
+        <button class="mini" id="csvFix">Download CSV</button>
+        <button class="mini" id="loadFix">Load file…</button>
+        <input type="file" id="fixFile" accept=".json,application/json" hidden>
+      </div>
+      <div id="fixLoad" class="import-review" hidden></div>
+      <div id="reviewQueue"></div>
+      <div id="fixList"></div>
+    </section>
+
+    <!-- ============ IMPORT ============ -->
+    <section id="ptImport" hidden>
+      <div class="flag-note" id="partsReimport" hidden>
+        The list on this page was loaded before type, unit and source were kept.
+        Import the export again to fill them in — nothing else changes.
+      </div>
+      <div id="dropZone" role="button" tabindex="0" aria-labelledby="dropTitle" aria-describedby="dropHint">
+        <strong id="dropTitle">Drop the Stock Items export here</strong>
+        <div class="hint" id="dropHint">
+          <code>Stock Items YYYYMMDD.xlsx</code> — or click to choose a file.<br>
+          Only the code, description, type, unit, source and bin are read. Prices and everything else never leave this browser.
+        </div>
+        <input type="file" id="partsFile" accept=".xlsx,.xls" hidden>
+      </div>
+      <div id="partsReview" hidden></div>
+      <div id="partsAfter" hidden></div>
+
+      <div id="matDropZone" class="drop-zone" role="button" tabindex="0" aria-labelledby="matDropTitle" aria-describedby="matDropHint">
+        <strong id="matDropTitle">Drop the materials sheet here</strong>
+        <div class="hint" id="matDropHint">
+          <code>materials.csv</code> from the material ordering app, or its catalogue export &mdash; or click to choose a file.<br>
+          Part Code, Category, Subcategory and Quantity Type are read; the description only stands in for a code the part list lacks.
+        </div>
+        <input type="file" id="matFile" accept=".csv,text/csv" hidden>
+      </div>
+      <div id="matReview" hidden></div>
+    </section>
+    </div>
+  </div>
 
   <!-- ============ CORRECT ============ -->
   <div class="overlay" id="correctOverlay">

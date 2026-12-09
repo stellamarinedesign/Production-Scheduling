@@ -295,21 +295,52 @@
   </div>
 
   <!-- THE SIZE OF WHAT IS COMING, when nothing is saved on this device yet:
-       the tab strip and two categories of rows, swept slowly while loading.
+       the sidebar, the view's buttons and two columns of category cards,
+       their corners and rows as the board draws them, standing still.
        Removed with the line above. -->
-  <div id="bootSkeleton" class="skeleton" aria-hidden="true">
-    <div class="sk-line sk-tabs"></div>
-    <div class="sk-line sk-head"></div>
-    <div class="sk-line sk-row" style="--w: 46%"></div>
-    <div class="sk-line sk-row" style="--w: 34%"></div>
-    <div class="sk-line sk-row" style="--w: 52%"></div>
-    <div class="sk-line sk-row" style="--w: 28%"></div>
-    <div class="sk-line sk-row" style="--w: 40%"></div>
-    <div class="sk-line sk-head"></div>
-    <div class="sk-line sk-row" style="--w: 38%"></div>
-    <div class="sk-line sk-row" style="--w: 50%"></div>
-    <div class="sk-line sk-row" style="--w: 31%"></div>
-    <div class="sk-line sk-row" style="--w: 44%"></div>
+  <div id="bootSkeleton" class="skeleton sk-frame" aria-hidden="true">
+      <div class="sk-side">
+        <i style="--w: 58%"></i><i style="--w: 28%"></i><i style="--w: 66%"></i><i style="--w: 72%"></i>
+        <hr>
+        <i class="sk-key"></i><i class="sk-key"></i>
+      </div>
+      <div class="sk-body">
+        <div class="sk-line sk-bar"><i style="--w: 132px"></i><i style="--w: 104px"></i><i style="--w: 104px"></i><b></b><i style="--w: 96px"></i><i style="--w: 64px"></i></div>
+        <div class="sk-cards">
+          <div>
+            <div class="sk-card">
+              <div class="sk-card-head"><i style="--w: 34%"></i></div>
+              <div class="sk-line sk-row"><i style="--w: 56px"></i><i style="--w: 46%"></i><b></b><i style="--w: 64px"></i><i style="--w: 64px"></i><i class="sk-btn" style="--w: 48px"></i><i class="sk-btn" style="--w: 30px"></i></div>
+              <div class="sk-line sk-row"><i style="--w: 56px"></i><i style="--w: 34%"></i><b></b><i style="--w: 64px"></i><i style="--w: 64px"></i><i class="sk-btn" style="--w: 48px"></i><i class="sk-btn" style="--w: 30px"></i></div>
+              <div class="sk-line sk-row"><i style="--w: 56px"></i><i style="--w: 52%"></i><b></b><i style="--w: 64px"></i><i style="--w: 64px"></i><i class="sk-btn" style="--w: 48px"></i><i class="sk-btn" style="--w: 30px"></i></div>
+              <div class="sk-line sk-row"><i style="--w: 56px"></i><i style="--w: 28%"></i><b></b><i style="--w: 64px"></i><i style="--w: 64px"></i><i class="sk-btn" style="--w: 48px"></i><i class="sk-btn" style="--w: 30px"></i></div>
+              <div class="sk-line sk-row"><i style="--w: 56px"></i><i style="--w: 40%"></i><b></b><i style="--w: 64px"></i><i style="--w: 64px"></i><i class="sk-btn" style="--w: 48px"></i><i class="sk-btn" style="--w: 30px"></i></div>
+            </div>
+            <div class="sk-card">
+              <div class="sk-card-head"><i style="--w: 26%"></i></div>
+              <div class="sk-line sk-row"><i style="--w: 56px"></i><i style="--w: 38%"></i><b></b><i style="--w: 64px"></i><i style="--w: 64px"></i><i class="sk-btn" style="--w: 48px"></i><i class="sk-btn" style="--w: 30px"></i></div>
+              <div class="sk-line sk-row"><i style="--w: 56px"></i><i style="--w: 50%"></i><b></b><i style="--w: 64px"></i><i style="--w: 64px"></i><i class="sk-btn" style="--w: 48px"></i><i class="sk-btn" style="--w: 30px"></i></div>
+              <div class="sk-line sk-row"><i style="--w: 56px"></i><i style="--w: 31%"></i><b></b><i style="--w: 64px"></i><i style="--w: 64px"></i><i class="sk-btn" style="--w: 48px"></i><i class="sk-btn" style="--w: 30px"></i></div>
+            </div>
+          </div>
+          <div>
+            <div class="sk-card">
+              <div class="sk-card-head"><i style="--w: 40%"></i></div>
+              <div class="sk-line sk-row"><i style="--w: 56px"></i><i style="--w: 36%"></i><b></b><i style="--w: 64px"></i><i style="--w: 64px"></i><i class="sk-btn" style="--w: 48px"></i><i class="sk-btn" style="--w: 30px"></i></div>
+              <div class="sk-line sk-row"><i style="--w: 56px"></i><i style="--w: 48%"></i><b></b><i style="--w: 64px"></i><i style="--w: 64px"></i><i class="sk-btn" style="--w: 48px"></i><i class="sk-btn" style="--w: 30px"></i></div>
+              <div class="sk-line sk-row"><i style="--w: 56px"></i><i style="--w: 30%"></i><b></b><i style="--w: 64px"></i><i style="--w: 64px"></i><i class="sk-btn" style="--w: 48px"></i><i class="sk-btn" style="--w: 30px"></i></div>
+              <div class="sk-line sk-row"><i style="--w: 56px"></i><i style="--w: 44%"></i><b></b><i style="--w: 64px"></i><i style="--w: 64px"></i><i class="sk-btn" style="--w: 48px"></i><i class="sk-btn" style="--w: 30px"></i></div>
+            </div>
+            <div class="sk-card">
+              <div class="sk-card-head"><i style="--w: 30%"></i></div>
+              <div class="sk-line sk-row"><i style="--w: 56px"></i><i style="--w: 50%"></i><b></b><i style="--w: 64px"></i><i style="--w: 64px"></i><i class="sk-btn" style="--w: 48px"></i><i class="sk-btn" style="--w: 30px"></i></div>
+              <div class="sk-line sk-row"><i style="--w: 56px"></i><i style="--w: 33%"></i><b></b><i style="--w: 64px"></i><i style="--w: 64px"></i><i class="sk-btn" style="--w: 48px"></i><i class="sk-btn" style="--w: 30px"></i></div>
+              <div class="sk-line sk-row"><i style="--w: 56px"></i><i style="--w: 42%"></i><b></b><i style="--w: 64px"></i><i style="--w: 64px"></i><i class="sk-btn" style="--w: 48px"></i><i class="sk-btn" style="--w: 30px"></i></div>
+              <div class="sk-line sk-row"><i style="--w: 56px"></i><i style="--w: 27%"></i><b></b><i style="--w: 64px"></i><i style="--w: 64px"></i><i class="sk-btn" style="--w: 48px"></i><i class="sk-btn" style="--w: 30px"></i></div>
+            </div>
+          </div>
+        </div>
+      </div>
   </div>
 
   <!-- Where this board came from. Always visible: with an uploaded file it

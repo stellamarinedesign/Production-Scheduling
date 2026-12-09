@@ -1,4 +1,4 @@
-// item-history.js — one job's change history, and what an import moved.
+// item-history.js — one job's order history, and what an import moved.
 //
 // Two questions a manager asks of a job: what has been done to it, and when
 // the ERP moved it. The first was already answered by the activity log, a line
