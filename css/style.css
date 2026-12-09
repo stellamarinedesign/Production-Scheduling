@@ -565,13 +565,19 @@ header nav a, header nav .navlink {
      A row's tracks must match the cells it actually renders: seven here (with
      Created), eight on .is-full. */
   grid-template-columns: 80px 74px minmax(150px, 1.7fr) 92px 92px 92px 100px;
+  /* THE ROW'S OWN LINE KEEPS ITS HEIGHT WHEN IT OPENS. The height was the
+     row's minimum, which a one-line row took up by stretching its one track;
+     opened, the fold took the room instead, and the line's cells, Hide and the
+     caret with them, rose against the line above. A two-line row was over the
+     minimum already and never moved. The track holds the minimum itself now. */
+  grid-template-rows: minmax(var(--row-h, 44px), auto);
   gap: 12px; align-items: center;
   min-height: var(--row-h, 44px); padding: 0 10px 0 14px; border-top: 1px solid var(--border);
   font-size: 14px;
   transition: background-color var(--dur-fast) var(--ease-out);
 }
 .job.col-head {
-  min-height: 30px; border-top: 0;
+  grid-template-rows: minmax(30px, auto); min-height: 30px; border-top: 0;
   font-size: var(--fs-micro); font-weight: 700; letter-spacing: .1em;
   text-transform: uppercase; color: var(--text3); white-space: nowrap;
 }
@@ -624,8 +630,9 @@ button.hull.is-empty::before { content: 'Add hull'; opacity: .45; }
 }
 .job.is-open .more::before { transform: rotate(45deg); margin: -3px 0 0; }
 /* THE OPENED ROW, at a desk: two deliberate lines, never a ragged wrap. The
-   notes (PO, created, the ERP's word) and the status on the first; the tools,
-   and Complete apart at the end, on the second. */
+   notes (PO, created, the ERP's word) on the first, where the screen has any;
+   the tools on the second, and at its end the status beside Complete, so the
+   status takes no line of its own (Pete, 10 Dec 2026). */
 .job .acts-more {
   grid-column: 1 / -1; display: none; flex-wrap: wrap; align-items: center;
   gap: 8px 6px; padding: 4px 0 12px; margin: 0;
@@ -633,9 +640,8 @@ button.hull.is-empty::before { content: 'Add hull'; opacity: .45; }
 .job.is-open .acts-more { display: flex; }
 .job .acts-more > * { order: 4; }
 .job .acts-more > :is(.created-note, .erp-note, .po-note, .plinth) { order: 1; margin-right: 10px; }
-.job .acts-more > .st { order: 2; margin-left: auto; }
 .job .acts-more::before { content: ""; flex-basis: 100%; height: 0; order: 3; }
-.job .acts-more > .act-done { order: 6; margin-left: auto; }
+.job .acts-more > .am-end { order: 5; margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
 .job:has(.acts button) { cursor: pointer; }
 /* On hold is written on the row: the vessel in red, and the words in a chip. */
 .job.on-hold .label { color: var(--red-text); }
@@ -2395,11 +2401,12 @@ button.c-catchip[aria-expanded="true"]::after, button.c-item[aria-expanded="true
   .job.is-open .acts-more { display: grid; }
   .job .acts-more::before { display: none; }
   .job .acts-more > :is(.created-note, .erp-note, .po-note, .plinth) { grid-column: 1 / -1; margin: 0; }
-  .job .acts-more > .st { grid-column: 1 / -1; margin: 0; }
-  .job .acts-more > .st .st-select { width: 100%; max-width: none; }
-  .job .acts-more > button.mini { width: 100%; }
+  .job .acts-more > .am-end { display: contents; }
+  .job .acts-more .st { grid-column: 1 / -1; order: 2; margin: 0; }
+  .job .acts-more .st .st-select { width: 100%; max-width: none; }
+  .job .acts-more button.mini { width: 100%; }
   .job .acts-more > .hide-twin { display: inline-flex; order: 5; }
-  .job .acts-more > .act-done { grid-column: 1 / -1; order: 6; margin: 0; }
+  .job .acts-more .act-done { grid-column: 1 / -1; order: 6; margin: 0; }
   .job .acts-more .created-note.po-note { display: none; }
   .job .acts-more > .hull-edit { display: inline-flex; }
   .job .more { display: none; }   /* the card's own chevron does this job on a phone */
@@ -2749,7 +2756,7 @@ button.more-sentinel {
   .fix-row > .fault { order: 2; }
 }
 
-/* Change history: one job's log, newest first, with what each import moved. */
+/* Order history: one job's log, newest first, with what each import moved. */
 .box.wide.history { max-width: 720px; }
 .ih-list { max-height: 62vh; overflow-y: auto; }
 .ih-row {

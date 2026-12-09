@@ -2154,7 +2154,9 @@ function jobRow(j, { full = false } = {}) {
   part.addEventListener('click', () => togglePartOrder(j));
   fold.append(part);
 
-  fold.append(statusControl(j));
+  // The status and Complete, kept together at the end of the tools.
+  const end = el('span', 'am-end');
+  end.append(statusControl(j));
 
   // On a phone the hull is a line of the row, too small to press: changed here.
   const hullEdit = el('button', 'mini hull-edit', j.hull ? 'Edit hull' : 'Add hull');
@@ -2169,9 +2171,10 @@ function jobRow(j, { full = false } = {}) {
   const done = el('button', 'mini act-done', 'Complete');
   done.title = 'Mark completed \u2014 off the board for good, reversible from History';
   done.addEventListener('click', () => openCompleteDialog([j]));
-  fold.append(done);
+  end.append(done);
+  fold.append(end);
 
-  const changes = el('button', 'mini', 'Change history');
+  const changes = el('button', 'mini', 'Order history');
   changes.addEventListener('click', () => openItemHistory(j));
   fold.append(changes);
 

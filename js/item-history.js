@@ -286,7 +286,7 @@ function build() {
   overlay = el('div', 'overlay');
   overlay.id = 'historyOverlay';
   const box = el('div', 'box wide history');
-  box.append(el('h3', null, 'Change history'), el('div', 'lede'), el('div', 'ih-list'));
+  box.append(el('h3', null, 'Order history'), el('div', 'lede'), el('div', 'ih-list'));
   const acts = el('div', 'actions');
   const close = el('button', 'ghost', 'Close');
   close.addEventListener('click', hide);
