@@ -11,7 +11,9 @@
 // completed jobs already out (floor-board.js). Only while there is none, as
 // on the floor, is the newest import read instead: one document, up to a few
 // hundred KB, cut down the same way. Every load of the hub page by every
-// person reads it, against this project's daily quota.
+// person reads it, against this project's daily quota. The one thing it
+// cannot say, the orders completed this week, the managers' browsers count and
+// write beside the jobs (`done`, floor-board.js).
 //
 // FOR THE PEOPLE WHO HAVE THE BOARD: managers, testers and the floor. An
 // engineer's account has no board, so no card (null).
@@ -20,7 +22,7 @@
 // none (they print STOCK) and are not orders anybody is waiting on. One past
 // its date is drawn late and counted: that is the number that needs attention.
 
-import { floorBoard } from './floor-board.js';
+import { floorBoard, weekOf } from './floor-board.js';
 import { toDateOnly, toISO, today } from './transform.js';
 
 const BOARD = '/Production-Scheduling/';
@@ -37,6 +39,8 @@ const JOBS = [
 // the orders due each day of this week as bars, today marked. The hub draws
 // it (its js/chart.js); the card sends the numbers, from what it has read.
 const CHART_FOR = ['tester'];
+// Its meter goes where it goes, under it.
+const METER_TITLE = 'Completed this week';
 const DAY_MS = 86400000;
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -101,6 +105,38 @@ export function weekChart(board, asOf = today()) {
   return { kind: 'bars', title: weekend ? 'Orders due next week' : 'Orders due this week', unit: 'orders', bars };
 }
 
+/**
+ * The meter under the chart (hub 2026-12-09.2): the orders completed this
+ * week, out of this week's whole, the late ones of the rest in amber.
+ *
+ * ONE WHOLE, SO THE PARTS ADD UP: what has been completed this week, and what
+ * is still open and due by Sunday, the late ones from before the week
+ * included. The week is the one today is in, Monday to Sunday, so at a weekend
+ * it is the week just done while the chart has moved on to the coming one.
+ * Stock builds have no due date and are in neither part.
+ *
+ * The completed count is the managers' (floor-board.js `done`). A floor
+ * written before it was kept, or the newest import read instead, has none: no
+ * meter, rather than a guess. Nothing done and nothing due is none either.
+ * Pure.
+ * @param {{jobs?: Array, done?: {week: string, orders: number}}} board
+ * @param {{y: number, m: number, d: number}} [asOf]  today, a calendar day
+ */
+export function weekMeter(board, asOf = today()) {
+  const done = board?.done;
+  if (!done || !Number.isInteger(done.orders) || done.orders < 0) return null;
+  const week = weekOf(asOf);
+  const now = toISO(asOf);
+  const open = (board.jobs ?? [])
+    .map((j) => (j?.is_stock ? null : toDateOnly(j?.due_display)))
+    .filter((d) => d && weekOf(d) <= week);
+  const value = done.week === week ? done.orders : 0;
+  const late = open.filter((d) => toISO(d) < now).length;
+  const total = value + open.length;
+  if (!total) return null;
+  return { title: METER_TITLE, unit: 'orders', value, total, ...(late ? { late } : {}) };
+}
+
 /** Read by the hub page. Throws on failure: the hub says "not available" and carries on. */
 export async function card({ db, fs, role }) {
   if (!FOR.includes(role)) return null;
@@ -112,6 +148,10 @@ export async function card({ db, fs, role }) {
     board = rec ? floorBoard({ jobs: rec.jobs ?? [] }, rec) : null;
   }
   const out = cardFrom(board);
-  if (CHART_FOR.includes(role)) out.chart = weekChart(board);
+  if (CHART_FOR.includes(role)) {
+    out.chart = weekChart(board);
+    const meter = weekMeter(board);
+    if (meter) out.meter = meter;
+  }
   return JOBS_FOR.includes(role) ? { ...out, actions: JOBS.map((a) => ({ ...a })) } : out;
 }

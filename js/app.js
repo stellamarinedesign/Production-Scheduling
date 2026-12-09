@@ -44,7 +44,7 @@ import { isConfigured } from './firebase.js';
 import './press.js';
 import { boardHead, createdCell, createdNote, poNote, erpNote, whenWords, historyColumns, historyHead, historyRowClass } from './board-columns.js';
 import { collapseScope, anyShut, toggleAll, historyKey, toggleRow } from './collapse.js';
-import { floorBoard, floorSignature } from './floor-board.js';
+import { floorBoard, floorSignature, shareSignature } from './floor-board.js';
 import { wireBoardShell, sideLabel, fillRecord } from './board-shell.js';
 
 const $ = (id) => document.getElementById(id);
@@ -848,7 +848,7 @@ async function shareFloor() {
     codeMap: state.codeMap, asOf: today(), overrides: state.overrides, itemOverrides: state.itemOverrides,
     maxStock: state.settings.maxStock, horizonWeeks: state.settings.horizonWeeks,
   }), state.source);
-  const sig = floorSignature(rec);
+  const sig = shareSignature(rec);
   // Nor is an export older than the one the floor has.
   if (sig === floorSent || (rec.retrievedAt ?? '') < floorAt) return;
   try {
@@ -867,7 +867,7 @@ async function checkFloor() {
   if (Store.mode !== 'firestore' || !Auth.isManager || isTestMode()) return;
   try {
     const rec = await Store.loadFloorBoard();
-    floorSent = floorSignature(rec);
+    floorSent = shareSignature(rec);
     floorAt = rec?.retrievedAt ?? '';
   } catch (e) { console.warn('[floor]', e.message); return; }
   shareFloor();
