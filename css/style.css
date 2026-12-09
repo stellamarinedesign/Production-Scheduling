@@ -243,7 +243,10 @@ main { padding: 16px 22px 60px; max-width: 1720px; margin: 0 auto; }
 /* The board runs to the window's edges, its sidebar down the left. */
 #appShell > main { max-width: none; }
 #appShell > main > .provenance { margin-bottom: 0; }
-#importPage { max-width: 1676px; margin: 16px auto 0; }
+/* The import page sits beside the sidebar, where the board's views are; they
+   give way while it is up, and leave the sidebar while there is no board. */
+#boardWrap.is-importing .bd-main > :not(.view-head, #importPage) { display: none; }
+#boardWrap.no-board .bd-side .side-sec:not(.side-keys), #boardWrap.no-board #tabPrintBtn { display: none; }
 /* Which build is on screen. Pages serves everything with max-age=600, so a
    refresh soon after a deploy can legitimately show the old stylesheet — and
    without this that is indistinguishable from a fix that did not work. */
@@ -1073,6 +1076,11 @@ body.role-floor .bd { grid-template-columns: minmax(0, 1fr); }
 .side-item[aria-current="page"] svg { color: inherit; }
 .side-item[aria-current="page"] .n { background: var(--border); color: var(--text); }
 .side-item.quiet { color: var(--text3); font-size: var(--fs-sm); }
+/* THE BOARD'S TWO JOBS, Print and Import, outlined in the brand's red so they
+   are found where they are (Pete, 10 Dec 2026). A hairline, inside the item's
+   own size; the chosen one keeps its fill and its line on the edge. */
+.side-keys { gap: 6px; }
+.side-item.side-key { border: 1px solid color-mix(in srgb, var(--red) 70%, transparent); padding: 6px 9px; }
 @media (hover: hover) { .side-item:not([aria-current="page"]):hover { background: var(--bg); color: var(--text); } }
 .side-item:not([aria-current="page"]):active { background: var(--bg); }
 .bd .cog {
@@ -2263,7 +2271,7 @@ button.c-catchip[aria-expanded="true"]::after, button.c-item[aria-expanded="true
 .is-held .held-block { display: none; }
 .is-held .held-block:has(+ #warnings:not(:empty)) { display: block; }
 /* Held controls look it, whatever their own styles: a mini in a panel, the
-   header's Import, the slider. The primary button has its own disabled look. */
+   sidebar's Import, the slider. The primary button has its own disabled look. */
 .is-held :is(button:not(.primary), select, input):disabled { opacity: .45; cursor: default; }
 .is-held #ganttHint { display: none; }
 .is-held #matDropZone { opacity: .45; cursor: default; }

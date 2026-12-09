@@ -270,11 +270,7 @@
   <h1 class="brand-head">Production Board</h1>
   <span class="sub">Stella Marine</span>
   <span class="spacer"></span>
-  <!-- Import is a page, not a tab: it is a thing you go to, do, and leave, and
-       it has nothing to say about the work once it is done. It has no URL of
-       its own because there is nothing to link to or come back to. -->
   <nav>
-    <button class="navlink manager-only" id="importNav" data-label="Import">Import</button>
     <button class="navlink not-engineer" id="boardNav" aria-current="page" data-label="Board">Board</button>
     <a href="vessel-codes" class="staff-only" data-label="Vessel codes">Vessel codes</a>
     <a href="parts" data-label="Parts">Parts</a>
@@ -330,26 +326,12 @@
   </div>
 
 
-  <!-- ============ IMPORT ============ -->
-    <section id="importPage" hidden>
-    <div id="dropZone" role="button" tabindex="0">
-      <strong>Drop the ERP export here</strong>
-      <div class="hint">
-        <code>Production Order Maintenance YYYYMMDD.xlsx</code> — or click to choose a file.<br>
-        The spreadsheet is read in this browser. Its open rows are stored with the import.
-      </div>
-      <input type="file" id="fileInput" accept=".xlsx,.xls" hidden>
-    </div>
-      <div id="importState" class="import-state" role="status" hidden></div>
-      <div id="importHost"></div>
-    </section>
-
 
   <!-- ============ BOARD ============ -->
   <div id="boardWrap" hidden>
     <!-- THE VIEWS DOWN A SIDEBAR, as material ordering's manager page has its
-         own: the four views; then Print, a destination rather than a view, in
-         a section of its own; then the two records, what is hidden from print
+         own: the four views; then the board's two jobs, outlined, Print and
+         Import under it (Pete, 10 Dec 2026); then the two records, what is hidden from print
          and the rows the import left out. On a phone the same panel slides in
          from the menu beside the view's name (board-shell.js). This is a
          scheduling board that can be printed, not a print tool, so the paper
@@ -364,8 +346,11 @@
           <button class="side-item" id="tabInternalBtn"><span class="nm">Internal Factory Jobs</span></button>
           <button class="side-item" id="tabTmBtn"><span class="nm">Time &amp; Materials Jobs</span></button>
         </div>
-        <div class="side-sec">
-          <button class="side-item" id="tabPrintBtn"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V3h12v6"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 14h12v7H6z"/></svg><span class="nm">Print</span></button>
+        <!-- Import is a page, not a view: a thing you go to, do, and leave,
+             with nothing to say about the work once it is done, and no URL. -->
+        <div class="side-sec side-keys">
+          <button class="side-item side-key" id="tabPrintBtn"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V3h12v6"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 14h12v7H6z"/></svg><span class="nm">Print</span></button>
+          <button class="side-item side-key manager-only" id="importNav"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg><span class="nm">Import</span></button>
         </div>
         <div class="side-sec side-records">
           <button class="side-item quiet" id="tabHiddenBtn" hidden><span class="nm">Hidden from print</span></button>
@@ -375,6 +360,19 @@
       <div class="bd-scrim" id="bdScrim"></div>
       <div class="bd-main">
     <div class="view-head"><button class="cog" id="bdMenu" aria-label="Views" aria-expanded="false" aria-controls="bdSide"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><h2 class="brand-head" id="viewTitle">Current orders</h2></div>
+    <!-- ============ IMPORT ============ -->
+    <section id="importPage" hidden>
+    <div id="dropZone" role="button" tabindex="0">
+      <strong>Drop the ERP export here</strong>
+      <div class="hint">
+        <code>Production Order Maintenance YYYYMMDD.xlsx</code> — or click to choose a file.<br>
+        The spreadsheet is read in this browser. Its open rows are stored with the import.
+      </div>
+      <input type="file" id="fileInput" accept=".xlsx,.xls" hidden>
+    </div>
+      <div id="importState" class="import-state" role="status" hidden></div>
+      <div id="importHost"></div>
+    </section>
     <div class="held-note held-block">Latest board not yet loaded</div>
     <div id="warnings"></div>
 
