@@ -239,17 +239,28 @@ function titleBlock(pieces) {
   return { dwg, rev, model };
 }
 
+/** The smallest box round some boxes; null round none. */
+const around = (boxes) => (boxes.length ? {
+  x0: Math.min(...boxes.map((b) => b.x0)), y0: Math.min(...boxes.map((b) => b.y0)),
+  x1: Math.max(...boxes.map((b) => b.x1)), y1: Math.max(...boxes.map((b) => b.y1)),
+} : null);
+
 /**
  * The pins a drawing set's pages give.
  * @param {Array<Array<{str, x, y, w, size}>>} pages  each page's text items (pdf.js, y up)
  * @returns {null | {pins: Array<{size: string|null, head: 'small'|'big'|null, mm: number, qty: number}>,
- *           dwg: string|null, rev: string|null, model: string|null, page: number}}
+ *           dwg: string|null, rev: string|null, model: string|null, page: number,
+ *           at: {x0: number, y0: number, x1: number, y1: number}|null}}
  *          null for a set with no machining page and no pins anywhere; `pins`
  *          empty for a machining page whose lengths could not be read. `page` counts from 0.
+ *          `at` is where on that page they were read - the labels used and
+ *          their dimensions, in the page's own units, y up - for a view of the
+ *          page to open on; null where none were.
  */
 export function readPins(pages) {
   const found = [];
   let first = null;
+  let at = null;
   let machining = null;
   for (const [n, items] of (pages ?? []).entries()) {
     const pieces = piecesOf(items);
@@ -264,17 +275,22 @@ export function readPins(pages) {
     const pick = shareOut(labels.map((l) => box(l.p)), dims);
     const taken = new Set(pick.filter((j) => j >= 0).map((j) => dims[j]));
     const here = [];
-    for (const [i, l] of labels.entries()) if (!l.other && pick[i] >= 0) here.push(...pinsIn(dims[pick[i]], l.size));
+    const read = [];
+    for (const [i, l] of labels.entries()) {
+      if (l.other) continue;
+      read.push(box(l.p));
+      if (pick[i] >= 0) { here.push(...pinsIn(dims[pick[i]], l.size)); read.push(dims[pick[i]]); }
+    }
     // The pins split by head, with no label of their own.
     for (const s of all) {
-      if (!taken.has(s) && s.lines.some((l) => HEAD.test(l.str))) here.push(...pinsIn(s, null));
+      if (!taken.has(s) && s.lines.some((l) => HEAD.test(l.str))) { here.push(...pinsIn(s, null)); read.push(s); }
     }
-    if ((here.length || labels.some((l) => !l.other)) && first === null) first = n;
+    if ((here.length || labels.some((l) => !l.other)) && first === null) { first = n; at = around(read); }
     found.push(...here);
   }
   const page = first ?? machining;
   if (page === null) return null;
-  return { pins: tidyPins(found), ...titleBlock(piecesOf(pages[page])), page };
+  return { pins: tidyPins(found), ...titleBlock(piecesOf(pages[page])), page, at: first === null ? null : at };
 }
 
 // ---------------------------------------------------------------------------
