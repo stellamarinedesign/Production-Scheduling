@@ -3,7 +3,7 @@
 import { xlsxAdapter } from './adapters/index.js';
 import { buildBoard, byCategory, today, toAU, toDateOnly, jobTitle, CUSTOM_PREFIX,
          isEmptyCustomName, snapshotOf, isPrintable, printJobs, retainedRows,
-         diffBoards } from './transform.js';
+         diffBoards, daysSince } from './transform.js';
 import { CATEGORY_ORDER, PRINT_LAYOUT, EXCLUSION_ORDER, EXCLUSION_GROUP_LABEL,
          TM_CATEGORY_ORDER, INTERNAL_CATEGORY_ORDER, LANE_LABEL, WATERMAKER_CATEGORIES,
          SETTABLE_STATUSES, ERP_CLOSER, isPartOrder } from './rules.js';
@@ -1656,9 +1656,10 @@ function renderProvenance() {
     by.after(tag);
   }
 
-  const days = Math.floor((Date.now() - when.getTime()) / 86400000);
+  // Calendar days, as anyone reads them, not 24-hour stretches.
+  const days = daysSince(s.retrievedAt);
   const age = $('provAge');
-  age.textContent = days <= 0 ? 'today' : `${count(days, 'day')} old`;
+  age.textContent = days === null ? '' : days <= 0 ? 'today' : `${count(days, 'day')} old`;
   age.classList.toggle('stale', days >= 7);
   // The floor has no export to upload.
   if (days >= 7 && Auth.isManager) age.textContent += ' — upload a fresh export';

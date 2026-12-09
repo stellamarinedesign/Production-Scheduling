@@ -143,11 +143,16 @@ export function parseExportDate(text) {
   return `${m[3]}-${p2(mo + 1)}-${p2(Number(m[1]))}T${p2(h)}:${m[5]}:00+10:00`;
 }
 
-/** Days between an ISO timestamp and now; null if unparseable. */
+/**
+ * Whole calendar days from the day a timestamp fell on, here, to today, as the
+ * board counts its export's: yesterday's is 1 however few hours ago (Pete,
+ * 10 Dec 2026). null if unparseable.
+ */
 export function ageInDays(iso, now = new Date()) {
-  const t = Date.parse(iso ?? '');
-  if (Number.isNaN(t)) return null;
-  return Math.floor((now.getTime() - t) / 86400000);
+  const day = dayOf(iso);
+  if (!day) return null;
+  const [y, m, d] = day.split('-').map(Number);
+  return Math.round((Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) - Date.UTC(y, m - 1, d)) / 86400000);
 }
 
 /**

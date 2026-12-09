@@ -607,6 +607,22 @@ export const watermakerJobs = (board, { horizon = true } = {}) =>
 // what these carry instead.
 // ---------------------------------------------------------------------------
 
+/**
+ * Whole calendar days from the day a moment fell on, here, to today: an export
+ * loaded yesterday at nine is a day old at eight this morning, not "today" for
+ * want of 24 hours (Pete, 10 Dec 2026). A bare date, or one with its own
+ * offset, is the day it says. null for what is not a date.
+ */
+export function daysSince(stamp, now = new Date()) {
+  const s = String(stamp ?? '');
+  const said = /^(\d{4})-(\d{2})-(\d{2})(?:$|T.*[+-]\d{2}:?\d{2}$)/.exec(s);
+  const at = said ? null : new Date(s);
+  if (!said && Number.isNaN(at.getTime())) return null;
+  const from = said ? { y: +said[1], m: +said[2], d: +said[3] }
+    : { y: at.getFullYear(), m: at.getMonth() + 1, d: at.getDate() };
+  return daysBetween(from, { y: now.getFullYear(), m: now.getMonth() + 1, d: now.getDate() });
+}
+
 /** Whole days from `from` to `to`, both calendar days. */
 export function daysBetween(from, to) {
   if (!from || !to) return null;
