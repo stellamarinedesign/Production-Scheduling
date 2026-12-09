@@ -372,6 +372,7 @@ function build() {
   fab.dataset.home = 'fab:save';
   // The rows as they will print; beside them, the page their pins were read from.
   const fabPage = el('div', 'pkg-fab-page');
+  fabPage.id = 'pkgFabPage';
   fabPage.hidden = true;
   fab.append(el('div', 'pkg-fab-rows'), fabPage);
   docs.append(head, found, fab);
@@ -1720,8 +1721,13 @@ function drawFab() {
   const target = fabTarget();
   const rows = ctx.fabTemplate;
   if (!fabSave.hasAttribute('aria-busy')) fabSave.disabled = f.reading || working;
-  // The page the pins were read from, beside them; not beside the standard rows.
-  const page = !f.reading && !ctx.fabEdit && Number.isInteger(f.read?.page);
+  // The page the pins were read from, beside them when Check pins asks for it
+  // (Pete, 10 Dec 2026: not drawn every time); never beside the standard rows,
+  // and offered only where the drawing set has the page.
+  const can = !f.reading && !ctx.fabEdit && Number.isInteger(f.read?.page);
+  const page = can && Boolean(f.look);
+  fabLook.hidden = !can;
+  fabLook.setAttribute('aria-pressed', String(page));
   host.classList.toggle('has-page', page);
   $('.pkg-fab-page').hidden = !page;
   // One still on its way is opened again after, not timed out while it cannot be seen.
@@ -1819,7 +1825,7 @@ function drawFab() {
       out.push(where);
     }
     const editRows = mini('Edit standard rows', 'fab:edit', () => { ctx.fabEdit = true; quiet('fab'); render(); });
-    btns.append(fabSave, editRows, mini('Cancel', 'fab:cancel', closeFab));
+    btns.append(fabSave, editRows, mini('Cancel', 'fab:cancel', closeFab), fabLook);
     out.push(btns, noteAt('fab'));
     return out;
   });
@@ -1827,6 +1833,15 @@ function drawFab() {
 
 // Made once: one that is busy saving is not replaced by a redraw.
 const fabSave = mini('Save', 'fab:save', () => saveFab());
+// The drawing beside the rows, or not: pressed while it shows. Made once, so a
+// press does not wait on the rows being drawn again.
+const fabLook = mini('Check pins', 'fab:look', () => {
+  if (!ctx?.fab) return;
+  ctx.fab.look = !ctx.fab.look;
+  render();
+});
+fabLook.classList.add('pkg-fab-look');
+fabLook.setAttribute('aria-controls', 'pkgFabPage');
 
 // ---------------------------------------------------------------------------
 // The page the pins were read from, beside them (Pete, 10 Dec 2026): the
