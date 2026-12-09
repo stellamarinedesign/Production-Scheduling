@@ -402,24 +402,25 @@ export function suggestFolders(job, candidates, { exclude = [] } = {}) {
 // the fill
 //
 // Every laser checklist carries the same box: a borderless table in a text
-// box, "Production Number: ____" over a centred "Due Date: __/__/____". (A
-// checklist the same for every lifter adds "Lifter: ____", for the job's
-// label; no laser checklist has the word, checked across drafting's.) It is
+// box, "Production Number: ____" over a centred "Due Date: __/__/____". It is
 // in the file twice, as a drawing and as the older fallback copy, and both
 // are filled. Each line is rebuilt so its label ends on one right-aligned tab
 // stop - the colons line up whatever is written after them - then a tab to
 // where the value starts, the value underlined, and an underlined tab that
 // runs the line on to an end both lines share.
 //
+// A checklist the same for every lifter has a line of its own under its
+// title, "Lifter: ____", for the job's name. It is filled where it stands,
+// its blanks giving way to the value, underlined. No laser checklist has the
+// word (checked across drafting's).
+//
 // The stops are measured for the template's 14pt Calibri bold and scale with
 // the label's size: "Production Number:" is 2377 twips wide at 14pt.
 // ---------------------------------------------------------------------------
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
-export const FILL_LINES = [['Production Number:', 'prodNo'], ['Due Date:', 'due'], ['Lifter:', 'lifter']];
-// `box`: the width of the narrowest box filled, the board's own checklists'
-// (a laser checklist's is wider), which a long value is made to fit.
-export const FILL_STOPS = { colon: 2430, value: 2560, end: 4300, box: 5860, atSize: 28 };
+export const FILL_LINES = [['Production Number:', 'prodNo'], ['Due Date:', 'due'], ['Lifter:', 'lifter', { own: true }]];
+export const FILL_STOPS = { colon: 2430, value: 2560, end: 4300, atSize: 28 };
 
 /** What a job's checklists are filled with: its production number, its due date, and the lifter as the board names the job. */
 export const fillValues = (job) => ({ prodNo: job?.prod_no ?? '', due: job?.due_display ?? '', lifter: job?.label ?? '' });
@@ -486,14 +487,23 @@ export function fillChecklistXml(xml, values, { styleTabs = {} } = {}) {
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
   if (doc.getElementsByTagName('parsererror').length) throw new Error('The checklist could not be read.');
   let filled = 0;
+  const boxed = FILL_LINES.filter(([, , how]) => !how?.own);
   for (const box of [...doc.getElementsByTagNameNS(W, 'txbxContent')]) {
     for (const p of [...box.getElementsByTagNameNS(W, 'p')]) {
       const text = textOf(p).trim();
-      const line = FILL_LINES.find(([label]) => text.startsWith(label));
+      const line = boxed.find(([label]) => text.startsWith(label));
       if (!line) continue;
       rebuildLine(doc, p, line[0], String(values?.[line[1]] ?? ''), styleTabs);
       filled++;
     }
+  }
+  const own = FILL_LINES.filter(([, , how]) => how?.own);
+  for (const p of [...doc.getElementsByTagNameNS(W, 'p')]) {
+    const text = textOf(p).trim();
+    const line = own.find(([label]) => text.startsWith(label));
+    if (!line) continue;
+    fillInPlace(doc, p, String(values?.[line[1]] ?? ''));
+    filled++;
   }
   if (!filled) return { xml, filled };
   let out = new XMLSerializer().serializeToString(doc);
@@ -525,23 +535,6 @@ function rebuildLine(doc, p, label, value, styleTabs) {
   const size = Number(kids(labelRpr, 'sz')[0]?.getAttributeNS(W, 'val')) || FILL_STOPS.atSize;
   const at = (twips) => String(Math.round((twips * size) / FILL_STOPS.atSize));
 
-  // A value longer than the line was drawn for - a lifter's name can be - is
-  // made smaller to fit the box, to 8pt at least, and is not run on to the
-  // end stop, which would wrap. Calibri's letters average about half an em.
-  const half = Number(kids(valueRpr, 'sz')[0]?.getAttributeNS(W, 'val')) || size;
-  const guess = [...value].length * 0.52 * (half / 2);
-  const points = (from, to) => ((to - from) * size) / FILL_STOPS.atSize / 20;
-  const runsOn = guess <= points(FILL_STOPS.value, FILL_STOPS.end);
-  const room = points(FILL_STOPS.value, FILL_STOPS.box);
-  if (guess > room) {
-    const smaller = String(Math.max(16, Math.floor((half * room) / guess)));
-    for (const [local, before] of [['sz', ['szCs', 'highlight', 'u', ...AFTER_U]], ['szCs', ['highlight', 'u', ...AFTER_U]]]) {
-      const n = kids(valueRpr, local)[0];
-      if (n) n.setAttributeNS(W, 'w:val', smaller);
-      else insertInOrder(valueRpr, mk(local, { val: smaller }), before);
-    }
-  }
-
   let ppr = kids(p, 'pPr')[0];
   if (!ppr) { ppr = mk('pPr'); p.insertBefore(ppr, p.firstChild); }
   for (const n of [...kids(ppr, 'tabs'), ...kids(ppr, 'jc')]) n.remove();
@@ -566,7 +559,34 @@ function rebuildLine(doc, p, label, value, styleTabs) {
   run(labelRpr, label);
   run(blankRpr, '\t');
   run(valueRpr, value);
-  if (runsOn) run(valueRpr, '\t');
+  run(valueRpr, '\t');
+}
+
+/**
+ * A line of its own filled where it stands: its blanks give way to the value,
+ * underlined, in the blanks' own size; the label and the line's alignment
+ * are left as they are.
+ */
+function fillInPlace(doc, p, value) {
+  const runs = [...p.getElementsByTagNameNS(W, 'r')].filter((r) => textOf(r).includes('_'));
+  if (!runs.length) return;
+  const first = runs[0];
+  const rpr = kids(first, 'rPr')[0]?.cloneNode(true) ?? doc.createElementNS(W, 'w:rPr');
+  for (const n of [...kids(rpr, 'b'), ...kids(rpr, 'bCs'), ...kids(rpr, 'u')]) n.remove();
+  const u = doc.createElementNS(W, 'w:u');
+  u.setAttributeNS(W, 'w:val', 'single');
+  insertInOrder(rpr, u, AFTER_U);
+  const r = doc.createElementNS(W, 'w:r');
+  const t = doc.createElementNS(W, 'w:t');
+  t.setAttribute('xml:space', 'preserve');
+  t.textContent = value;
+  r.append(rpr, t);
+  first.parentNode.insertBefore(r, first);
+  // The blanks go; anything else written in the same runs stays.
+  for (const run of runs) {
+    for (const n of run.getElementsByTagNameNS(W, 't')) n.textContent = n.textContent.replace(/_+/g, '');
+    if (!textOf(run).trim()) run.remove();
+  }
 }
 
 /** "P00000 - SL-...-LaserChecklist.docx": the job's number in front. */
@@ -594,7 +614,7 @@ export function stampPlan(items) {
     row.items.push(it);
   }
   const found = [];
-  for (const [label, key] of FILL_LINES) {
+  for (const [label, key, how] of FILL_LINES) {
     const want = label.replace(/\s+/g, '');
     for (const row of rows) {
       const its = [...row.items].sort((a, b) => a.x - b.x);
@@ -613,20 +633,33 @@ export function stampPlan(items) {
       }
       if (end === null) continue;
       const blanksEnd = Math.max(end, ...its.filter((i) => i.x + i.w > end + 0.5).map((i) => i.x + i.w));
-      found.push({ key, baseline: row.y, end, blanksEnd, size });
+      found.push({ key, own: Boolean(how?.own), baseline: row.y, end, blanksEnd, size });
       break;
     }
   }
   if (!found.length) return null;
-  const size = Math.max(...found.map((f) => f.size || 0)) || 12;
-  const valueX = Math.max(...found.map((f) => f.end)) + size * 0.45;
-  const endX = valueX + size * 6.2;
+  // The box's lines share where their values start and end; a line of its
+  // own (the lifter's, under a title) has its own, past its own colon and on
+  // to the end of its blanks.
+  const place = (lines, own) => {
+    const size = Math.max(...lines.map((f) => f.size || 0)) || 12;
+    const valueX = Math.max(...lines.map((f) => f.end)) + size * 0.45;
+    const endX = Math.max(valueX + size * 6.2, ...(own ? lines.map((f) => f.blanksEnd) : []));
+    return { size, valueX, endX };
+  };
+  const boxed = found.filter((f) => !f.own);
+  const main = place(boxed.length ? boxed : found.filter((f) => f.own), !boxed.length);
+  const line = (f, at) => ({
+    key: f.key, baseline: f.baseline,
+    cover: [f.end + at.size * 0.04, f.baseline - at.size * 0.3, Math.max(f.blanksEnd, at.endX) + at.size * 0.1, f.baseline + at.size * 0.95],
+  });
   return {
-    size, valueX, endX,
-    lines: found.map((f) => ({
-      key: f.key, baseline: f.baseline,
-      cover: [f.end + size * 0.04, f.baseline - size * 0.3, Math.max(f.blanksEnd, endX) + size * 0.1, f.baseline + size * 0.95],
-    })),
+    ...main,
+    lines: found.map((f) => {
+      if (!f.own || !boxed.length) return line(f, main);
+      const at = place([f], true);
+      return { ...line(f, at), ...at };
+    }),
   };
 }
 

@@ -12,8 +12,8 @@
 // and a run of underscores, so printing a package stamps them in the PDF
 // (packages.js `stampPlan`) and Download Word fills them in the Word file
 // (`fillChecklistXml`, which looks for them in a text box) with no change to
-// either. A checklist the same for every lifter carries a third line,
-// "Lifter:", filled the same way.
+// either. A checklist the same for every lifter has a line under its title,
+// "Lifter:", filled at the same time with the job's name.
 //
 // pdf-lib's own Helvetica only: no font is fetched or kept for this.
 
@@ -53,7 +53,7 @@ export function jpegSize(b) {
   return null;
 }
 
-/** The box's lines on a fabrication checklist: the labels packages.js `FILL_LINES` fills. */
+/** The box's lines: labels packages.js `FILL_LINES` fills. */
 export const BOX_LABELS = ['Production Number:', 'Due Date:'];
 
 /**
@@ -64,7 +64,7 @@ export const BOX_LABELS = ['Production Number:', 'Due Date:'];
  * @property {string} [source]    a line under the title
  * @property {Array<{item: string, qty?: string}>} rows
  * @property {boolean} [qty]      a Qty column (true)
- * @property {string[]} [fields]  the box's labels (BOX_LABELS)
+ * @property {boolean} [lifter] a line under the title for the lifter, filled at print (false)
  * @property {string} signedBy    "Fabricated by:"
  * @property {Uint8Array|null} [logo]  JPEG
  */
@@ -74,13 +74,13 @@ export const BOX_LABELS = ['Production Number:', 'Due Date:'];
 // ---------------------------------------------------------------------------
 
 // A4 in points, and the laser checklist's layout measured from its PDF: its
-// margins, the file's name, the logo and the colons. The box sits a fifth
-// lower than the laser checklist's (84 to its 70), for room under the name.
+// margins, the file's name, the logo, the box and its colons, each where it
+// has them.
 const PAGE = [595.28, 841.89];
 const LEFT = 72;
 const RIGHT = 522;
 const FILE_TOP = 50;                 // the file's name, baseline
-const FIELD_TOP = 84;                // the box's first line, baseline
+const FIELD_TOP = 70;                // the box's first line, baseline
 const FIELD_GAP = 28;
 const COLON = 350;                   // where the box's colons end
 const BLANKS_END = 442;              // where Word's blanks end too
@@ -94,6 +94,7 @@ const ROW = 26;
 const SIGN = 70;                     // the sign-off under the last row
 const BOTTOM = 770;                  // no row below this (from the top)
 const DATE_BLANKS = '___/___/____';
+const LIFTER = 'Lifter:';
 
 // What Helvetica cannot draw, as near as it can.
 const PLAIN = new Map([[0x2018, "'"], [0x2019, "'"], [0x2032, "'"], [0x201c, '"'], [0x201d, '"'], [0x2033, '"'],
@@ -131,7 +132,7 @@ function columns(qty) {
  * @returns {Promise<Uint8Array>}
  */
 export async function buildChecklistPdf({ fileTitle, lead = '', title, source = '', rows, qty = true,
-  fields = BOX_LABELS, signedBy, logo = null }) {
+  lifter = false, signedBy, logo = null }) {
   const { PDFDocument, StandardFonts, rgb } = await pdflib();
   const doc = await PDFDocument.create();
   doc.setTitle(String(fileTitle ?? ''));
@@ -182,21 +183,34 @@ export async function buildChecklistPdf({ fileTitle, lead = '', title, source = 
     logoBottom = LOGO_TOP + LOGO_H;
   }
   const blanks = (from, to, size) => '_'.repeat(Math.max(4, Math.floor((to - from) / regular.widthOfTextAtSize('_', size))));
-  for (const [i, words] of fields.entries()) {
+  for (const [i, words] of BOX_LABELS.entries()) {
     const base = FIELD_TOP + i * FIELD_GAP;
     text(words, COLON - width(words, bold, 14), base, { font: bold, size: 14 });
     text(/^due\b/i.test(words) ? DATE_BLANKS : blanks(COLON + 4, BLANKS_END, 14), COLON + 4, base, { size: 14 });
   }
-  const rule = Math.max(logoBottom, FIELD_TOP + (fields.length - 1) * FIELD_GAP + 6) + 8;
+  const rule = Math.max(logoBottom, FIELD_TOP + (BOX_LABELS.length - 1) * FIELD_GAP + 6) + 8;
   line(LEFT, RIGHT, rule, 0.5, grey);
   const titleTop = rule + 24;
   const leadWords = lead ? `${lead} - ` : '';
   const titleX = (PAGE[0] - width(leadWords, bold, 14) - width(title, regular, 14)) / 2;
   if (leadWords) text(leadWords, titleX, titleTop, { font: bold, size: 14 });
   text(title, titleX + width(leadWords, bold, 14), titleTop, { size: 14 });
-  if (source) centred(source, [LEFT, RIGHT], titleTop + 17, { size: 10, color: dim });
+  let below = titleTop;
+  if (source) {
+    below += 17;
+    centred(source, [LEFT, RIGHT], below, { size: 10, color: dim });
+  }
+  // The lifter's line: the label and its blanks centred together, for the print to fill.
+  if (lifter) {
+    below += 20;
+    const blanks20 = '_'.repeat(20);
+    const lead2 = width(LIFTER, bold, 12) + width(' ', regular, 12);
+    const x = (LEFT + RIGHT - lead2 - width(blanks20, regular, 12)) / 2;
+    text(LIFTER, x, below, { font: bold, size: 12 });
+    text(blanks20, x + lead2, below, { size: 12 });
+  }
 
-  let top = headRow(source ? titleTop + 32 : titleTop + 20);
+  let top = headRow(below + (lifter ? 16 : source ? 15 : 20));
   for (const [i, r] of (rows ?? []).entries()) {
     if (top + ROW > BOTTOM) {
       newPage();
@@ -301,17 +315,17 @@ function logoRun(size) {
 }
 
 /** The box, in a text box beside the logo, its colons over the PDF's. */
-function boxRun(fields) {
+function boxRun() {
   const left = COLON - COLON_STOP / 20 - LEFT;
   return '<w:r><w:pict>'
     + '<v:shapetype id="_x0000_t202" coordsize="21600,21600" o:spt="202" path="m,l,21600r21600,l21600,xe">'
     + '<v:stroke joinstyle="miter"/><v:path gradientshapeok="t" o:connecttype="rect"/></v:shapetype>'
     + '<v:shape id="ProductionBox" o:spid="_x0000_s1025" type="#_x0000_t202" filled="f" stroked="f" '
-    + `style="position:absolute;margin-left:${left}pt;margin-top:-1pt;width:${RIGHT - LEFT - left}pt;height:${fields.length * FIELD_GAP}pt;`
+    + `style="position:absolute;margin-left:${left}pt;margin-top:-1pt;width:${RIGHT - LEFT - left}pt;height:${BOX_LABELS.length * FIELD_GAP}pt;`
     + 'z-index:251659264;mso-position-horizontal-relative:margin;mso-position-vertical-relative:text">'
     + '<v:textbox inset="0,0,0,0"><w:txbxContent>'
     // As many as fit before the value's end stop, in Calibri at 14pt: one more wraps.
-    + fields.map((f, i) => boxLine(f, /^due\b/i.test(f) ? '___/___/____' : '____________', i === fields.length - 1)).join('')
+    + BOX_LABELS.map((f, i) => boxLine(f, /^due\b/i.test(f) ? '___/___/____' : '____________', i === BOX_LABELS.length - 1)).join('')
     + '</w:txbxContent></v:textbox><w10:wrap anchorx="margin"/></v:shape></w:pict></w:r>';
 }
 
@@ -358,27 +372,41 @@ const SIGN_TABS = `<w:tabs><w:tab w:val="left" w:pos="${tw(80)}"/><w:tab w:val="
 
 // Where the rule goes, from the top of the page: under the logo's line (its
 // 50pt, measured in Word) or under the box, whichever is lower, as the PDF
-// has it.
-function ruleBefore(fields, logo) {
-  const logoLine = tw(LEFT) + (logo ? tw(LOGO_H) : tw(13.4));
-  const rule = tw(Math.max(LOGO_TOP + LOGO_H, FIELD_TOP + (fields.length - 1) * FIELD_GAP + 6) + 8);
+// has it. The page's text starts where the logo does.
+function ruleBefore(logo) {
+  const logoLine = tw(LOGO_TOP) + (logo ? tw(LOGO_H) : tw(13.4));
+  const rule = tw(Math.max(LOGO_TOP + LOGO_H, FIELD_TOP + (BOX_LABELS.length - 1) * FIELD_GAP + 6) + 8);
   return Math.max(0, rule - logoLine - tw(1));
 }
 
-function documentXml({ lead, title, source, rows, qty, fields, signedBy, logo }) {
+// The lines under the title, spaced as the PDF's: each gap less the
+// descent above it and the ascent of its own line, Calibri's.
+function underTitle({ title, lead, source, lifter }) {
+  const out = [para(`<w:spacing w:before="${tw(24 - 13.3)}" w:after="${source || lifter ? 0 : tw(20 - 3.8)}"/><w:jc w:val="center"/>`,
+    lead ? run(`${lead} - `, { b: true, sz: 28 }) : '', run(title, { sz: 28 }))];
+  if (source) {
+    out.push(para(`<w:spacing w:before="${tw(17 - 3.8 - 9.5)}" w:after="${lifter ? 0 : tw(15 - 2.7)}"/><w:jc w:val="center"/>`,
+      run(source, { sz: 20, color: '545454' })));
+  }
+  if (lifter) {
+    out.push(para(`<w:spacing w:before="${tw(20 - (source ? 2.7 : 3.8) - 11.4)}" w:after="${tw(16 - 3.2)}"/><w:jc w:val="center"/>`,
+      run(LIFTER, { b: true, sz: 24 }), run(' ', { sz: 24 }), run('_'.repeat(20), { sz: 24 })));
+  }
+  return out.join('');
+}
+
+function documentXml({ lead, title, source, rows, qty, lifter, signedBy, logo }) {
   return `${DECL}<w:document ${xmlns('w', 'r', 'wp', 'a', 'pic', 'v', 'o', 'w10')}><w:body>`
-    + para('', logo ? logoRun(logo) : '', boxRun(fields))
+    + para('', logo ? logoRun(logo) : '', boxRun())
     + para('<w:pBdr><w:bottom w:val="single" w:sz="4" w:space="0" w:color="999999"/></w:pBdr>'
-      + `<w:spacing w:before="${ruleBefore(fields, logo)}" w:after="0" w:line="20" w:lineRule="exact"/><w:rPr><w:sz w:val="2"/></w:rPr>`)
-    + para(`<w:spacing w:before="${tw(24 - 13.3)}" w:after="${source ? 0 : tw(20 - 3.8)}"/><w:jc w:val="center"/>`,
-      lead ? run(`${lead} - `, { b: true, sz: 28 }) : '', run(title, { sz: 28 }))
-    + (source ? para(`<w:spacing w:before="${tw(17 - 3.8 - 9.5)}" w:after="${tw(15 - 2.7)}"/><w:jc w:val="center"/>`, run(source, { sz: 20, color: '545454' })) : '')
+      + `<w:spacing w:before="${ruleBefore(logo)}" w:after="0" w:line="20" w:lineRule="exact"/><w:rPr><w:sz w:val="2"/></w:rPr>`)
+    + underTitle({ title, lead, source, lifter })
     + table(rows, qty)
     + para(`${SIGN_TABS}<w:spacing w:before="600" w:after="360"/>`, run(signedBy, { b: true }), tab(), tab(), tab(),
       run('Signature:', { b: true }), tab(), tab())
     + para(`${SIGN_TABS}<w:spacing w:after="0"/>`, run('Date:', { b: true }), tab(), tab())
     + '<w:sectPr><w:headerReference w:type="default" r:id="rIdHeader"/><w:footerReference w:type="default" r:id="rIdFooter"/>'
-    + `<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="${tw(LEFT)}" w:right="${tw(LEFT)}" w:bottom="${tw(LEFT)}" w:left="${tw(LEFT)}" w:header="720" w:footer="720" w:gutter="0"/>`
+    + `<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="${tw(LOGO_TOP)}" w:right="${tw(LEFT)}" w:bottom="${tw(LEFT)}" w:left="${tw(LEFT)}" w:header="720" w:footer="720" w:gutter="0"/>`
     + '</w:sectPr></w:body></w:document>';
 }
 
@@ -420,7 +448,7 @@ const rels = (list) => `${DECL}<Relationships xmlns="http://schemas.openxmlforma
  * @returns {Promise<Uint8Array>}
  */
 export async function buildChecklistDocx({ fileTitle, lead = '', title, source = '', rows, qty = true,
-  fields = BOX_LABELS, signedBy, logo = null }) {
+  lifter = false, signedBy, logo = null }) {
   const JSZip = await jszip();
   const zip = new JSZip();
   const size = logo ? jpegSize(logo) : null;
@@ -434,7 +462,7 @@ export async function buildChecklistDocx({ fileTitle, lead = '', title, source =
     ['rIdFooter', `${REL}/footer`, 'footer1.xml'],
     ...(size ? [['rIdLogo', `${REL}/image`, 'media/logo.jpeg']] : []),
   ]));
-  put('word/document.xml', documentXml({ lead, title, source, rows: rows ?? [], qty, fields, signedBy, logo: size }));
+  put('word/document.xml', documentXml({ lead, title, source, rows: rows ?? [], qty, lifter, signedBy, logo: size }));
   put('word/styles.xml', STYLES);
   put('word/settings.xml', SETTINGS);
   put('word/header1.xml', headerXml(fileTitle));

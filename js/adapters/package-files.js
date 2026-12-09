@@ -230,21 +230,24 @@ export async function stampChecklistPdf(bytes, values) {
     const page = doc.getPage(pageIndex);
     const font = await doc.embedFont(StandardFonts.Helvetica);
     const ink = rgb(0, 0, 0);
-    // A value too long for the page at the box's size - a lifter's name can
-    // be - is made smaller to fit, to 8pt at least.
-    const room = page.getWidth() - 40 - plan.valueX;
     const wideAt = (value, size) => { try { return font.widthOfTextAtSize(value, size); } catch { return 0; } };
     for (const line of plan.lines) {
+      // A line of its own (the lifter's) has its own place and size.
+      const { valueX, size: at } = line.valueX === undefined ? plan : line;
       const value = String(values?.[line.key] ?? '');
-      let size = plan.size;
-      while (size > 8 && wideAt(value, size) > room) size -= 0.5;
-      const endX = Math.max(plan.endX, plan.valueX + wideAt(value, size) + plan.size * 0.2);
+      // A value too long for the page - a lifter's name can be - is made
+      // smaller to fit, to 8pt at least: to the page's edge in the box, to
+      // its margin on a line of its own.
+      const right = page.getWidth() - (line.valueX === undefined ? 40 : 72);
+      let size = at;
+      while (size > 8 && wideAt(value, size) > right - valueX) size -= 0.5;
+      const endX = Math.max(line.endX ?? plan.endX, valueX + wideAt(value, size) + at * 0.2);
       const [x0, y0, x1, y1] = line.cover;
-      page.drawRectangle({ x: x0, y: y0, width: Math.max(x1, endX + plan.size * 0.1) - x0, height: y1 - y0, color: rgb(1, 1, 1) });
-      page.drawText(value, { x: plan.valueX, y: line.baseline, size, font, color: ink });
-      const under = line.baseline - plan.size * 0.12;
-      page.drawLine({ start: { x: plan.valueX, y: under }, end: { x: endX, y: under },
-        thickness: Math.max(0.6, plan.size * 0.05), color: ink });
+      page.drawRectangle({ x: x0, y: y0, width: Math.max(x1, endX + at * 0.1) - x0, height: y1 - y0, color: rgb(1, 1, 1) });
+      page.drawText(value, { x: valueX, y: line.baseline, size, font, color: ink });
+      const under = line.baseline - at * 0.12;
+      page.drawLine({ start: { x: valueX, y: under }, end: { x: endX, y: under },
+        thickness: Math.max(0.6, at * 0.05), color: ink });
     }
   }
   if (!plan && !widened) return { bytes: new Uint8Array(bytes), filled: 0, widened };
