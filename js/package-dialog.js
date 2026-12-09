@@ -53,8 +53,9 @@ import {
   droppedHandles, allowWriting, folderAt, writeFiles,
 } from './stella-folder.js';
 import {
-  fillChecklistDocx, stampChecklistPdf, hasBox, mergePdfs, DOCX_TYPE, jszip, pdflib, pdfjs, pageTexts,
+  fillChecklistDocx, stampChecklistPdf, hasBox, mergePdfs, DOCX_TYPE, jszip, pdflib, pdfjs, pageTexts, openPage,
 } from './adapters/package-files.js';
+import { pagePane } from './page-pane.js';
 import { buildFabPdf, buildFabDocx, checklistLogo } from './adapters/fab-files.js';
 import {
   FAB_KEY, ITEM_MAX, QTY_MAX, fabTemplate, readPins, fabRows, pinsOnChecklist, samePins, fabName, fabModel,
@@ -123,6 +124,7 @@ async function bytesOf(d) {
  */
 export async function openPackageDialog(job, hooks = {}) {
   if (!overlay) build();
+  dropPage();
   adoptPackages(hooks.packages);
   given = hooks.packages ?? null;
   ctx = { id: ++ids, job, hooks, packages: {}, library: normaliseLibrary(null), plinths: null, scope: SCOPE.item, scopeSet: false,
@@ -215,6 +217,7 @@ function freshenPlinths() {
 
 function close() {
   overlay?.classList.remove('show');
+  dropPage();
   ctx = null;
 }
 
@@ -367,6 +370,10 @@ function build() {
   fab.id = 'pkgFab';
   fab.hidden = true;
   fab.dataset.home = 'fab:save';
+  // The rows as they will print; beside them, the page their pins were read from.
+  const fabPage = el('div', 'pkg-fab-page');
+  fabPage.hidden = true;
+  fab.append(el('div', 'pkg-fab-rows'), fabPage);
   docs.append(head, found, fab);
   box.append(docs);
 
@@ -1532,6 +1539,7 @@ async function openFab() {
 }
 
 function closeFab() {
+  dropPage();
   ctx.fab = null;
   ctx.fabEdit = false;
   quiet('fab');
@@ -1712,7 +1720,14 @@ function drawFab() {
   const target = fabTarget();
   const rows = ctx.fabTemplate;
   if (!fabSave.hasAttribute('aria-busy')) fabSave.disabled = f.reading || working;
-  part(host, [f.v, f.reading, ctx.fabEdit, rows, off, target, noteOf('fab'), noteOf('fab:rows')], () => {
+  // The page the pins were read from, beside them; not beside the standard rows.
+  const page = !f.reading && !ctx.fabEdit && Number.isInteger(f.read?.page);
+  host.classList.toggle('has-page', page);
+  $('.pkg-fab-page').hidden = !page;
+  // One still on its way is opened again after, not timed out while it cannot be seen.
+  if (!page && pageView && pageView.state !== 'shown') dropPage();
+  if (page && pageView?.f !== f) showPage(f);
+  part($('.pkg-fab-rows'), [f.v, f.reading, ctx.fabEdit, rows, off, target, noteOf('fab'), noteOf('fab:rows')], () => {
     const out = [el('div', 'settings-label', ctx.fabEdit ? 'Standard rows' : 'Fabrication checklist')];
     const btns = el('div', 'pkg-fab-acts');
     if (ctx.fabEdit) {
@@ -1812,6 +1827,87 @@ function drawFab() {
 
 // Made once: one that is busy saving is not replaced by a redraw.
 const fabSave = mini('Save', 'fab:save', () => saveFab());
+
+// ---------------------------------------------------------------------------
+// The page the pins were read from, beside them (Pete, 10 Dec 2026): the
+// drawing set's machining page, opened on where the pins are, to check them
+// against while they are typed. The wheel zooms it only over it (page-pane.js).
+// One at a time, while the panel is open: closed with it, or with the dialog.
+// ---------------------------------------------------------------------------
+
+// {f: the panel it is for, pane, state: 'loading' | 'shown' | 'failed', words}, or null.
+let pageView = null;
+// Opening the set and drawing the page, past this long, is said not to have
+// happened, with a Retry. A drawing set opens and draws in a second or two.
+let PAGE_WITHIN = 30000;
+/** For the tests. */
+export const _pageLimit = (ms) => { PAGE_WITHIN = ms; };
+
+/** Why the page is not shown, in words. */
+function pageFailure(e) {
+  if (e?.library) return `Drawing not shown: ${e.words}`;
+  if (e?.name === 'TimeoutError') return 'Drawing not shown: it did not open in time.';
+  if (e?.name === 'NotFoundError') return 'Drawing not shown: the drawing set was not found.';
+  console.warn('[package] the drawing could not be shown', e);
+  return 'Drawing not shown: the page could not be drawn.';
+}
+
+/** Open the drawing set at the pins' page and put it beside them, as long as the panel is the one it was for. */
+async function showPage(f) {
+  const drawing = fabDrawing();
+  dropPage();
+  const at = { f, pane: null, state: 'loading', words: '' };
+  pageView = at;
+  drawPage();
+  const late = () => new DOMException('The drawing did not open', 'TimeoutError');
+  try {
+    if (!drawing) throw new DOMException('No drawing set', 'NotFoundError');
+    const opening = (async () => openPage(await bytesOf(drawing), f.read.page))();
+    const page = await within(opening, PAGE_WITHIN, LATE, `opening ${drawing.path}`);
+    if (page === LATE) {
+      opening.then((p) => p.close(), () => {});
+      throw late();
+    }
+    if (pageView !== at) { page.close(); return; }
+    at.pane = pagePane(page, { focus: f.read.at ?? null,
+      label: f.read.dwg ? drawingRef(f.read) : `${drawing.name}, page ${f.read.page + 1}` });
+    drawPage();
+    if (await within(at.pane.ready.then(() => true), PAGE_WITHIN, LATE, `drawing ${drawing.path}`) === LATE) throw late();
+    if (pageView !== at) return;
+    at.state = 'shown';
+  } catch (e) {
+    if (pageView !== at) return;
+    at.pane?.destroy();
+    at.pane = null;
+    at.state = 'failed';
+    at.words = pageFailure(e);
+  }
+  drawPage();
+}
+
+/** What the page's place shows: the page, and over it what it is waiting for or why it is not there. */
+function drawPage() {
+  const host = overlay?.querySelector('.pkg-fab-page');
+  if (!host || !pageView) return;
+  const { pane, state, words, f } = pageView;
+  const out = pane ? [pane.node] : [];
+  if (state === 'loading') out.push(el('div', 'pkg-page-note', LOADING));
+  if (state === 'failed') {
+    const note = el('div', 'pkg-page-note');
+    note.append(el('span', null, words), mini('Retry', 'fab:page:retry', () => showPage(f)));
+    out.push(note);
+  }
+  host.replaceChildren(...out);
+  pane?.resize();
+}
+
+/** The page closed and gone, its memory back. */
+function dropPage() {
+  if (!pageView) return;
+  pageView.pane?.destroy();
+  pageView = null;
+  overlay?.querySelector('.pkg-fab-page')?.replaceChildren();
+}
 
 /** A select whose choice is kept: put back when it cannot be changed, and when the change is refused. */
 function keptSelect(key, label, value, options, set) {

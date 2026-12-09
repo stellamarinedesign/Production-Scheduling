@@ -196,6 +196,64 @@ export function pageTexts(bytes) {
 }
 
 /**
+ * Is the page being painted? pdf.js paces a drawing on screen by the screen's
+ * frames, and a page nobody can see - a tab at the back - is given none, so
+ * the drawing would wait until it was looked at. There it is drawn in one go.
+ */
+const painting = () => new Promise((resolve) => {
+  const none = setTimeout(() => resolve(false), 100);
+  requestAnimationFrame(() => { clearTimeout(none); resolve(true); });
+});
+
+/**
+ * One page of a PDF, kept open to be drawn at whatever size it is looked at:
+ * a drawing set's machining page beside the pins typed from it. pdf.js holds
+ * its own copy of the bytes until `close`, which must be called.
+ * @param {ArrayBuffer|Uint8Array} bytes
+ * @param {number} pageIndex  counting from 0
+ * @returns {Promise<{width: number, height: number, toView: (x: number, y: number) => number[],
+ *          draw: (scale: number) => Promise<HTMLCanvasElement>, close: () => Promise<void>}>}
+ *   `width` and `height` as the page is seen, turned if it is; `toView` takes a
+ *   point in the page's own units (y up, as its text is placed) to that view,
+ *   y down; `draw` paints the page at `scale` pixels to a unit, and a draw
+ *   asked for while one is under way stops that one (it rejects, cancelled)
+ */
+export async function openPage(bytes, pageIndex) {
+  const reader = await pdfjs();
+  const src = await reader.getDocument({ data: new Uint8Array(bytes).slice(), isEvalSupported: false }).promise;
+  try {
+    const page = await src.getPage(pageIndex + 1);
+    const view = page.getViewport({ scale: 1 });
+    let task = null;
+    return {
+      width: view.width,
+      height: view.height,
+      toView: (x, y) => view.convertToViewportPoint(x, y),
+      async draw(scale) {
+        task?.cancel();
+        const at = page.getViewport({ scale });
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.floor(at.width));
+        canvas.height = Math.max(1, Math.floor(at.height));
+        const intent = (await painting()) ? 'display' : 'print';
+        const mine = page.render({ canvasContext: canvas.getContext('2d'), viewport: at, intent });
+        task = mine;
+        try { await mine.promise; } finally { if (task === mine) task = null; }
+        return canvas;
+      },
+      async close() {
+        task?.cancel();
+        task = null;
+        await src.destroy();
+      },
+    };
+  } catch (e) {
+    await src.destroy();
+    throw e;
+  }
+}
+
+/**
  * Has a checklist the box for the production number? Read without writing
  * anything, for a row to say so before it is printed.
  * @param {ArrayBuffer|Uint8Array} bytes
