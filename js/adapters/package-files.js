@@ -210,9 +210,11 @@ export async function hasBox(bytes, form) {
 /**
  * A checklist PDF ready to print: every line thick enough to print as a line
  * (see `MIN_LINE_PT`), and the production number and due date written in -
- * the blanks covered, each value in place and underlined (see `stampPlan`).
+ * the blanks covered, each value in place and underlined (see `stampPlan`),
+ * the line run on under a value longer than the others' - and the lifter
+ * where the checklist has a line for it.
  * @param {ArrayBuffer|Uint8Array} bytes
- * @param {{prodNo: string, due: string}} values
+ * @param {{prodNo: string, due: string, lifter?: string}} values
  * @returns {Promise<{bytes: Uint8Array, filled: number, widened: number}>}
  *          `filled` is 0 when no page has the box, and nothing is then written in
  */
@@ -228,12 +230,20 @@ export async function stampChecklistPdf(bytes, values) {
     const page = doc.getPage(pageIndex);
     const font = await doc.embedFont(StandardFonts.Helvetica);
     const ink = rgb(0, 0, 0);
+    // A value too long for the page at the box's size - a lifter's name can
+    // be - is made smaller to fit, to 8pt at least.
+    const room = page.getWidth() - 40 - plan.valueX;
+    const wideAt = (value, size) => { try { return font.widthOfTextAtSize(value, size); } catch { return 0; } };
     for (const line of plan.lines) {
+      const value = String(values?.[line.key] ?? '');
+      let size = plan.size;
+      while (size > 8 && wideAt(value, size) > room) size -= 0.5;
+      const endX = Math.max(plan.endX, plan.valueX + wideAt(value, size) + plan.size * 0.2);
       const [x0, y0, x1, y1] = line.cover;
-      page.drawRectangle({ x: x0, y: y0, width: x1 - x0, height: y1 - y0, color: rgb(1, 1, 1) });
-      page.drawText(String(values?.[line.key] ?? ''), { x: plan.valueX, y: line.baseline, size: plan.size, font, color: ink });
+      page.drawRectangle({ x: x0, y: y0, width: Math.max(x1, endX + plan.size * 0.1) - x0, height: y1 - y0, color: rgb(1, 1, 1) });
+      page.drawText(value, { x: plan.valueX, y: line.baseline, size, font, color: ink });
       const under = line.baseline - plan.size * 0.12;
-      page.drawLine({ start: { x: plan.valueX, y: under }, end: { x: plan.endX, y: under },
+      page.drawLine({ start: { x: plan.valueX, y: under }, end: { x: endX, y: under },
         thickness: Math.max(0.6, plan.size * 0.05), color: ink });
     }
   }
@@ -244,9 +254,10 @@ export async function stampChecklistPdf(bytes, values) {
 export const DOCX_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
 /**
- * A checklist with the production number and due date written in.
+ * A checklist with the production number and due date written in, and the
+ * lifter where it has a line for it.
  * @param {ArrayBuffer|Uint8Array} bytes  the .docx as drafting saved it
- * @param {{prodNo: string, due: string}} values
+ * @param {{prodNo: string, due: string, lifter?: string}} values
  * @returns {Promise<{bytes: Uint8Array, filled: number}>} `filled` is 0 when the
  *          document has no box to fill, and the bytes are then a plain copy
  */

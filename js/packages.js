@@ -402,7 +402,9 @@ export function suggestFolders(job, candidates, { exclude = [] } = {}) {
 // the fill
 //
 // Every laser checklist carries the same box: a borderless table in a text
-// box, "Production Number: ____" over a centred "Due Date: __/__/____". It is
+// box, "Production Number: ____" over a centred "Due Date: __/__/____". (A
+// checklist the same for every lifter adds "Lifter: ____", for the job's
+// label; no laser checklist has the word, checked across drafting's.) It is
 // in the file twice, as a drawing and as the older fallback copy, and both
 // are filled. Each line is rebuilt so its label ends on one right-aligned tab
 // stop - the colons line up whatever is written after them - then a tab to
@@ -414,8 +416,13 @@ export function suggestFolders(job, candidates, { exclude = [] } = {}) {
 // ---------------------------------------------------------------------------
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
-export const FILL_LINES = [['Production Number:', 'prodNo'], ['Due Date:', 'due']];
-export const FILL_STOPS = { colon: 2430, value: 2560, end: 4300, atSize: 28 };
+export const FILL_LINES = [['Production Number:', 'prodNo'], ['Due Date:', 'due'], ['Lifter:', 'lifter']];
+// `box`: the width of the narrowest box filled, the board's own checklists'
+// (a laser checklist's is wider), which a long value is made to fit.
+export const FILL_STOPS = { colon: 2430, value: 2560, end: 4300, box: 5860, atSize: 28 };
+
+/** What a job's checklists are filled with: its production number, its due date, and the lifter as the board names the job. */
+export const fillValues = (job) => ({ prodNo: job?.prod_no ?? '', due: job?.due_display ?? '', lifter: job?.label ?? '' });
 
 // Schema order inside w:pPr and w:rPr: a child has to go before the first of
 // these that is present.
@@ -470,7 +477,7 @@ export function styleTabsFrom(stylesXml) {
 /**
  * Fill the production number and due date in a checklist's document.xml.
  * @param {string} xml   word/document.xml
- * @param {{prodNo: string, due: string}} values
+ * @param {{prodNo: string, due: string, lifter?: string}} values
  * @param {{styleTabs?: Object<string, number[]>}} [opts]
  * @returns {{xml: string, filled: number}}  `filled` counts lines rebuilt;
  *          a checklist with the box gives 4 (two lines, two copies)
@@ -518,6 +525,23 @@ function rebuildLine(doc, p, label, value, styleTabs) {
   const size = Number(kids(labelRpr, 'sz')[0]?.getAttributeNS(W, 'val')) || FILL_STOPS.atSize;
   const at = (twips) => String(Math.round((twips * size) / FILL_STOPS.atSize));
 
+  // A value longer than the line was drawn for - a lifter's name can be - is
+  // made smaller to fit the box, to 8pt at least, and is not run on to the
+  // end stop, which would wrap. Calibri's letters average about half an em.
+  const half = Number(kids(valueRpr, 'sz')[0]?.getAttributeNS(W, 'val')) || size;
+  const guess = [...value].length * 0.52 * (half / 2);
+  const points = (from, to) => ((to - from) * size) / FILL_STOPS.atSize / 20;
+  const runsOn = guess <= points(FILL_STOPS.value, FILL_STOPS.end);
+  const room = points(FILL_STOPS.value, FILL_STOPS.box);
+  if (guess > room) {
+    const smaller = String(Math.max(16, Math.floor((half * room) / guess)));
+    for (const [local, before] of [['sz', ['szCs', 'highlight', 'u', ...AFTER_U]], ['szCs', ['highlight', 'u', ...AFTER_U]]]) {
+      const n = kids(valueRpr, local)[0];
+      if (n) n.setAttributeNS(W, 'w:val', smaller);
+      else insertInOrder(valueRpr, mk(local, { val: smaller }), before);
+    }
+  }
+
   let ppr = kids(p, 'pPr')[0];
   if (!ppr) { ppr = mk('pPr'); p.insertBefore(ppr, p.firstChild); }
   for (const n of [...kids(ppr, 'tabs'), ...kids(ppr, 'jc')]) n.remove();
@@ -542,7 +566,7 @@ function rebuildLine(doc, p, label, value, styleTabs) {
   run(labelRpr, label);
   run(blankRpr, '\t');
   run(valueRpr, value);
-  run(valueRpr, '\t');
+  if (runsOn) run(valueRpr, '\t');
 }
 
 /** "P00000 - SL-...-LaserChecklist.docx": the job's number in front. */

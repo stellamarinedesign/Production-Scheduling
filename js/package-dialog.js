@@ -38,7 +38,7 @@ import {
   ROOT_NAME, SCOPE, splitPath, joinPath, parentPath, shortPath, docKind, KIND_LABEL,
   isPdfKind, pickDocuments, packageKey, packageFor, suggestFolders, suggestionBases, filledName,
   printsByDefault, batchTicks, skipFrom, checklistDoc, printsAsPdf, downloadsAsWord, WHY_TEXT,
-  ownSources, withSources, skipFor, isEmptyPackage, samePackages, LIBRARY_KEY, NONE, normaliseLibrary, newItemId, groupsOf,
+  ownSources, withSources, skipFor, isEmptyPackage, samePackages, LIBRARY_KEY, NONE, normaliseLibrary, newItemId, groupsOf, fillValues,
   standardFor, withChoice, withStandardSources, withItem, withoutItem, usesOf, withCategoryDefault,
 } from './packages.js';
 import {
@@ -55,10 +55,10 @@ import {
 import {
   fillChecklistDocx, stampChecklistPdf, hasBox, mergePdfs, DOCX_TYPE, jszip, pdflib, pdfjs, pageTexts,
 } from './adapters/package-files.js';
-import { buildFabPdf, buildFabDocx, fabLogo } from './adapters/fab-files.js';
+import { buildFabPdf, buildFabDocx, checklistLogo } from './adapters/fab-files.js';
 import {
   FAB_KEY, ITEM_MAX, QTY_MAX, fabTemplate, readPins, fabRows, pinsOnChecklist, samePins, fabName, fabModel,
-  sourceLine, typedPins, isFabName, isLifterPath,
+  sourceLine, drawingRef, typedPins, isFabName, isLifterPath,
 } from './fab-checklist.js';
 import { isTestMode } from './test-mode.js';
 
@@ -1034,7 +1034,7 @@ async function printPackage() {
   const got = await prepare('print', list, 'Package not printed', printPackage, async (d) => {
     const bytes = await bytesOf(d);
     if (d.kind !== 'checklist') return bytes;
-    const out = await stampChecklistPdf(bytes, { prodNo: job.prod_no, due: job.due_display });
+    const out = await stampChecklistPdf(bytes, fillValues(job));
     boxes.set(boxKey(d), out.filled > 0);
     return out.bytes;
   }, async (made, leaveOut, any) => {
@@ -1099,7 +1099,7 @@ async function downloadWord() {
   const { job } = mine;
   const got = await prepare('download', list, 'Word documents not downloaded', downloadWord, async (d) => {
     const bytes = await bytesOf(d);
-    const out = await fillChecklistDocx(bytes, { prodNo: job.prod_no, due: job.due_display });
+    const out = await fillChecklistDocx(bytes, fillValues(job));
     boxes.set(boxKey(d), out.filled > 0);
     const url = URL.createObjectURL(new Blob([out.bytes], { type: DOCX_TYPE }));
     download(url, filledName(job.prod_no, d.name));
@@ -1595,7 +1595,7 @@ async function saveFab() {
       // Asked first, while the click still counts: the browser asks only straight after one.
       if (!test && !(await allowWriting(mine.root))) throw new DOMException('Saving was not allowed', 'NotAllowedError');
       const data = { fileTitle: target.name, model: target.model, source: sourceLine(f.read),
-        rows: fabRows(mine.fabTemplate, typed.pins), logo: await fabLogo() };
+        rows: fabRows(mine.fabTemplate, typed.pins), logo: await checklistLogo() };
       const files = [
         { name: `${target.name}.docx`, bytes: await buildFabDocx(data), type: DOCX_TYPE },
         { name: `${target.name}.pdf`, bytes: await buildFabPdf(data), type: 'application/pdf' },
@@ -1698,8 +1698,10 @@ function fabInput(key, value, label, { max = null, mode = null, put = null } = {
 function drawFab() {
   const make = overlay.querySelector('[data-act="fab"]');
   const drawing = ready() && packagesKnown() && !ctx.searching ? fabDrawing() : null;
-  // Offered for any lifter's: once there is one, it is made again under the same name.
-  make.hidden = !drawing || Boolean(ctx.fab);
+  // Offered for any lifter's: once there is one, it is made again under the
+  // same name - from its row instead, while the row offers Make again.
+  const own = drawing ? fabDoc() : null;
+  make.hidden = !drawing || Boolean(ctx.fab) || Boolean(own && docSays(own).includes(PINS_DIFFER));
   make.disabled = working;
   make.setAttribute('aria-expanded', String(Boolean(ctx.fab)));
   const host = $('.pkg-fab');
@@ -1761,7 +1763,7 @@ function drawFab() {
     out.push(el('div', 'pkg-fab-from', f.reading ? 'Reading the drawing set…'
       : read?.failed ? (read.words ? `Drawing set not read: ${read.words}` : 'Drawing set could not be read')
         : !read?.pins?.length ? 'No pin lengths found in the drawing set'
-          : read.dwg ? `From ${read.dwg}${read.rev ? `, revision ${read.rev}` : ''}` : `From ${fabDrawing().name}`));
+          : read.dwg ? `From ${drawingRef(read)}` : `From ${fabDrawing().name}`));
     if (!f.reading) {
       const sizes = new Set(f.pins.map((p) => p.size).filter(Boolean)).size > 1;
       for (const r of rows) {

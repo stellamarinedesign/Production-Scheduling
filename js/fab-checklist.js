@@ -398,23 +398,39 @@ export function fabName(laserName, drawingName) {
   return `${drawingBase(drawingName) || 'Lifter'}-Fab Checklist`;
 }
 
-/**
- * The lifter the checklist is for, as its title says it: from the laser
- * checklist's name (`SL-AB0001[3]-Laser Checklist` -> `AB0001`), else the
- * drawing set's, else the machining page's title - the names are drafting's
- * one way of writing it, the titles vary.
- */
-export function fabModel(laserName, model, drawingName) {
-  const laser = /^(?:SL[-_\s]+)?(.+?)\s*[-_\s]+laser\b/i.exec(unrevised(stem(laserName)))?.[1];
-  if (laser) return laser.trim();
-  const drawing = drawingBase(drawingName).replace(/^SL[-_\s]+/i, '');
-  return drawing || (model ? String(model).trim() : '') || 'Lifter';
+/** A name as a title writes it, drafting's prefix set apart: "SL-AB0001" -> "SL - AB0001". */
+function spaced(code) {
+  const s = String(code ?? '').trim();
+  const m = /^(SL)[-_\s]+(.+)$/i.exec(s);
+  return m ? `${m[1].toUpperCase()} - ${m[2].trim()}` : s;
 }
 
-/** "Pins from SL-AB0001-R2-2007-Machining, revision 2", or nothing to say. */
-export function sourceLine(read) {
+/**
+ * The lifter the checklist is for, as its title says it, prefix first: from
+ * the laser checklist's name (`SL-AB0001[3]-Laser Checklist` and
+ * `SL-AB0001-LaserChecklist` -> `SL - AB0001`), else the drawing set's, else
+ * the machining page's title - the names are drafting's one way of writing
+ * it, the titles vary.
+ */
+export function fabModel(laserName, model, drawingName) {
+  const laser = /^(.+?)\s*[-_\s]+laser/i.exec(unrevised(stem(laserName)))?.[1];
+  if (laser) return spaced(laser);
+  const drawing = drawingBase(drawingName);
+  return (drawing ? spaced(drawing) : '') || (model ? String(model).trim() : '') || 'Lifter';
+}
+
+/** A drawing and its revision as drafting writes them, "SL-AB0001-R2-2007-Machining R2"; nothing without a drawing. */
+export function drawingRef(read) {
   if (!read?.dwg) return '';
-  return `Pins from ${read.dwg}${read.rev ? `, revision ${read.rev}` : ''}`;
+  const rev = String(read.rev ?? '').trim();
+  if (!rev) return read.dwg;
+  return `${read.dwg} ${/^r/i.test(rev) ? rev.toUpperCase() : `R${rev}`}`;
+}
+
+/** "Pins from SL-AB0001-R2-2007-Machining R2", or nothing to say. */
+export function sourceLine(read) {
+  const ref = drawingRef(read);
+  return ref ? `Pins from ${ref}` : '';
 }
 
 /** Pins as typed into the panel: lengths and quantities, the blank rows left out; null with the first that is wrong. */
