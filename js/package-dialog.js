@@ -21,6 +21,10 @@
 // WHERE THINGS ARE SAID. A failure stands where it happened - on the row, in
 // the drop zone, beside the button - until that is tried again. The line over
 // the bottom buttons is for what belongs to the whole dialog.
+//
+// THE ONE THING IT WRITES to Stella Systems is a lifter's fabrication
+// checklist, made from its drawing set (fab-checklist.js); everything else
+// there is only read.
 
 import { closeOnBackdrop } from './dialog.js';
 import { choose } from './ask.js';
@@ -34,7 +38,7 @@ import {
   ROOT_NAME, SCOPE, splitPath, joinPath, parentPath, shortPath, docKind, KIND_LABEL,
   isPdfKind, pickDocuments, packageKey, packageFor, suggestFolders, suggestionBases, filledName,
   printsByDefault, batchTicks, skipFrom, checklistDoc, printsAsPdf, downloadsAsWord, WHY_TEXT,
-  ownSources, withSources, skipFor, isEmptyPackage, samePackages, LIBRARY_KEY, NONE, normaliseLibrary, newItemId, groupsOf,
+  ownSources, withSources, skipFor, isEmptyPackage, samePackages, LIBRARY_KEY, NONE, normaliseLibrary, newItemId, groupsOf, fillValues,
   standardFor, withChoice, withStandardSources, withItem, withoutItem, usesOf, withCategoryDefault,
 } from './packages.js';
 import {
@@ -46,11 +50,17 @@ import {
 } from './plinths.js';
 import {
   supported, rootState, allowRoot, chooseRoot, pathWithin, handleAt, listFiles, listFolders, within,
-  droppedHandles,
+  droppedHandles, allowWriting, folderAt, writeFiles,
 } from './stella-folder.js';
 import {
-  fillChecklistDocx, stampChecklistPdf, hasBox, mergePdfs, DOCX_TYPE, jszip, pdflib, pdfjs,
+  fillChecklistDocx, stampChecklistPdf, hasBox, mergePdfs, DOCX_TYPE, jszip, pdflib, pdfjs, pageTexts,
 } from './adapters/package-files.js';
+import { buildFabPdf, buildFabDocx, checklistLogo } from './adapters/fab-files.js';
+import {
+  FAB_KEY, ITEM_MAX, QTY_MAX, fabTemplate, readPins, fabRows, pinsOnChecklist, samePins, fabName, fabModel,
+  sourceLine, drawingRef, typedPins, isFabName, isLifterPath,
+} from './fab-checklist.js';
+import { isTestMode } from './test-mode.js';
 
 const el = (tag, cls, text) => {
   const n = document.createElement(tag);
@@ -63,7 +73,9 @@ const $ = (sel) => overlay.querySelector(sel);
 let overlay = null;
 // { id, job, hooks, packages, library, plinths, scope, root, state, load, docs, missing, unread, suggestions, ticks, searching,
 //   notes: what failed and where it is said, whole: the same for the dialog, manage: library panel open,
-//   pending: dropped items waiting for their name and group }
+//   pending: dropped items waiting for their name and group,
+//   fab: the fab checklist being made, or null; fabEdit: its standard rows open to change;
+//   fabTemplate: those rows as kept }
 let ctx = null;
 let ids = 0;
 
@@ -116,7 +128,8 @@ export async function openPackageDialog(job, hooks = {}) {
   ctx = { id: ++ids, job, hooks, packages: {}, library: normaliseLibrary(null), plinths: null, scope: SCOPE.item, scopeSet: false,
     root: null, state: supported() ? 'checking' : 'unsupported', load: 'reading', loadWords: '',
     docs: [], missing: new Set(), unread: new Set(), suggestions: [], ticks: new Map(), searching: false, search: 0, searched: '',
-    notes: new Map(), whole: null, manage: false, pending: [], saved: false };
+    notes: new Map(), whole: null, manage: false, pending: [], saved: false,
+    fab: null, fabEdit: false, fabTemplate: fabTemplate(null) };
   const mine = ctx;
   take();
   $('.lede').textContent = `${job.prod_no} — ${jobTitle(job)}, due ${job.due_display}`;
@@ -142,6 +155,7 @@ function take() {
   ctx.packages = packagesNow();
   ctx.library = normaliseLibrary(ctx.packages[LIBRARY_KEY]);
   ctx.plinths = ctx.packages[PLINTHS_KEY] ?? null;
+  ctx.fabTemplate = fabTemplate(ctx.packages[FAB_KEY]);
   // Where the package is kept, until somebody has said or changed something.
   if (!ctx.scopeSet) ctx.scope = packageFor(ctx.job, ctx.packages).scope;
 }
@@ -339,10 +353,21 @@ function build() {
   keep.dataset.act = 'defaults';
   keep.dataset.focus = 'defaults';
   keep.addEventListener('click', saveDefaults);
-  head.append(el('div', 'settings-label', 'Documents'), keep, el('div', 'pkg-defaults-note'));
+  const make = el('button', 'mini', 'Make fab checklist');
+  make.dataset.act = 'fab';
+  make.dataset.focus = 'fab';
+  make.setAttribute('aria-controls', 'pkgFab');
+  make.addEventListener('click', () => openFab());
+  const headBtns = el('span', 'pkg-btns');
+  headBtns.append(keep, make);
+  head.append(el('div', 'settings-label', 'Documents'), headBtns, el('div', 'pkg-defaults-note'));
   const found = el('div', 'pkg-docs');
   for (const n of [head, found]) n.dataset.home = 'print';
-  docs.append(head, found);
+  const fab = el('div', 'pkg-fab');
+  fab.id = 'pkgFab';
+  fab.hidden = true;
+  fab.dataset.home = 'fab:save';
+  docs.append(head, found, fab);
   box.append(docs);
 
   const whole = el('div', 'form-err pkg-whole');
@@ -497,6 +522,7 @@ async function refreshDocs() {
   mine.docs = ticked(results.flatMap((r) => r.docs));
   render();
   lookForBoxes();
+  lookForPins();
 }
 
 /** One source's documents; or that it has gone, could not be read, or that the browser wants to ask about the folder again. */
@@ -990,6 +1016,7 @@ async function prepare(act, list, failed, again, each, finish) {
     working = false;
     render();
     lookForBoxes();
+    lookForPins();
   }
   return { done: list.length - left.size, left: left.size };
 }
@@ -1007,7 +1034,7 @@ async function printPackage() {
   const got = await prepare('print', list, 'Package not printed', printPackage, async (d) => {
     const bytes = await bytesOf(d);
     if (d.kind !== 'checklist') return bytes;
-    const out = await stampChecklistPdf(bytes, { prodNo: job.prod_no, due: job.due_display });
+    const out = await stampChecklistPdf(bytes, fillValues(job));
     boxes.set(boxKey(d), out.filled > 0);
     return out.bytes;
   }, async (made, leaveOut, any) => {
@@ -1072,7 +1099,7 @@ async function downloadWord() {
   const { job } = mine;
   const got = await prepare('download', list, 'Word documents not downloaded', downloadWord, async (d) => {
     const bytes = await bytesOf(d);
-    const out = await fillChecklistDocx(bytes, { prodNo: job.prod_no, due: job.due_display });
+    const out = await fillChecklistDocx(bytes, fillValues(job));
     boxes.set(boxKey(d), out.filled > 0);
     const url = URL.createObjectURL(new Blob([out.bytes], { type: DOCX_TYPE }));
     download(url, filledName(job.prod_no, d.name));
@@ -1261,6 +1288,7 @@ function draw() {
   drawStandard();
   drawLibrary();
   drawDocs();
+  drawFab();
   drawActions();
 }
 
@@ -1285,6 +1313,7 @@ function noDocs() {
 function docSays(d) {
   return [d.kind === 'checklist' && d.use === 'word' ? WHY_TEXT[d.why] : '',
     boxes.get(boxKey(d)) === false && (d.kind === 'checklist' || d.kind === 'word') ? 'No production number box' : '',
+    pinsDiffer(d) ? PINS_DIFFER : '',
     noteOf(`doc:${d.path}`)].filter(Boolean);
 }
 
@@ -1307,6 +1336,7 @@ function drawDocs() {
       if (says.length) {
         const line = el('span', 'pkg-says');
         line.append(...says.map((words) => el('span', 'pkg-why', words)));
+        if (says.includes(PINS_DIFFER)) line.append(mini('Make again', `fab:again:${d.path}`, () => openFab(), `Make ${d.name} again`));
         row.append(line);
       }
       return row;
@@ -1324,6 +1354,7 @@ function tick(path, on) {
   quiet('defaults');
   render();
   lookForBoxes();
+  lookForPins();
 }
 
 /** Why Print is off, where nothing above it says so. */
@@ -1383,6 +1414,404 @@ function drawActions() {
   manage.setAttribute('aria-expanded', String(ctx.manage));
   manage.disabled = !packagesKnown();
 }
+
+// ---------------------------------------------------------------------------
+// the fabrication checklist (fab-checklist.js)
+//
+// A lifter's drawing set gives its pins. The checklist is made from them and
+// the standard rows, and written as Word and PDF into the lifter's Build
+// Forms folder. From then on it is a checklist like any other: found there,
+// ticked, printed stamped. Each time the dialog opens its PDF's pins are read
+// back and held against the drawing's, and a difference is said on its row;
+// it still prints (Pete, 9 Dec 2026). In test mode the two files download
+// instead: nothing is written into the folders.
+// ---------------------------------------------------------------------------
+
+const PINS_DIFFER = 'Pins differ from the drawing';
+
+// What each drawing set and fab checklist gives as its pins, per file as it
+// was saved: readPins' answer for a drawing set ({pins: []} where it has
+// none), {pins} for a checklist, {failed: true} for one that could not be read.
+const pinsOf = new Map();
+let readingPins = false;
+
+// Writing into a synced folder can stall; past this, the save says so.
+let WRITE_WITHIN = 30000;
+/** For the test suite. */
+export const _writeLimit = (ms) => { WRITE_WITHIN = ms; };
+
+/** Is a document the package's own: not a standard item's, not a plinth's? */
+const ownDoc = (d) => shownSources().some((s) => s.path === d.from);
+
+/** The lifter's drawing set the checklist is made from: the package's own, a ticked one first. */
+function fabDrawing() {
+  const sets = (ctx?.docs ?? []).filter((d) => d.kind === 'drawings' && isLifterPath(d.path) && ownDoc(d));
+  return sets.find((d) => d.checked) ?? sets[0] ?? null;
+}
+
+const ownChecklist = (test) => (ctx?.docs ?? []).find((d) => d.kind === 'checklist' && ownDoc(d) && test(d.key ?? d.name)) ?? null;
+/** The fab checklist the package has already, if it has one. */
+const fabDoc = () => ownChecklist(isFabName);
+const laserDoc = () => ownChecklist((n) => /laser/i.test(n));
+
+/** A drawing set's pins, or why there are none. Throws only where the reader did not load. */
+async function drawingPins(d) {
+  try {
+    return readPins(await pageTexts(await bytesOf(d))) ?? { pins: [] };
+  } catch (e) {
+    if (e.library) throw e;
+    console.warn('[package] the drawing set could not be read', e);
+    return { failed: true };
+  }
+}
+
+/**
+ * Read the pins of the drawing set and of its fab checklist, once each per
+ * file as saved: one at a time, behind everything else, as the boxes are.
+ */
+async function lookForPins() {
+  if (readingPins) return;
+  readingPins = true;
+  try {
+    for (;;) {
+      const d = ctx && !working && !ctx.searching
+        ? [fabDrawing(), fabDoc()].find((x) => x && (x.kind === 'drawings' || x.use === 'pdf') && !pinsOf.has(boxKey(x)))
+        : null;
+      if (!d) return;
+      let got;
+      try {
+        got = d.kind === 'drawings' ? await drawingPins(d) : { pins: pinsOnChecklist(await pageTexts(await bytesOf(d))) };
+      } catch (e) {
+        if (e.library) return;                  // the reader did not load; nothing to say on the row
+        got = { failed: true };
+      }
+      pinsOf.set(boxKey(d), got);
+      render();
+    }
+  } finally {
+    readingPins = false;
+  }
+}
+
+/** Do the fab checklist's pins differ from its drawing's? Only once both are read, and the drawing has some. */
+function pinsDiffer(d) {
+  const own = fabDoc();
+  const drawing = fabDrawing();
+  if (!own || !drawing || d.path !== own.path) return false;
+  const want = pinsOf.get(boxKey(drawing));
+  const has = pinsOf.get(boxKey(d));
+  return Boolean(want?.pins?.length && has?.pins && !samePins(want.pins, has.pins));
+}
+
+let pinIds = 0;
+const pinRow = (p = {}) => ({ id: ++pinIds, mm: p.mm ? String(p.mm) : '', qty: p.qty ? String(p.qty) : '',
+  size: p.size ?? null, head: p.head ?? null });
+
+/** The panel that makes the checklist, with the drawing's pins - read now if they have not been. */
+async function openFab() {
+  const mine = ctx;
+  const drawing = fabDrawing();
+  if (!mine || !drawing || mine.fab) return;
+  quiet('fab');
+  mine.fab = { pins: [], read: null, reading: true, v: 0 };
+  render();
+  let read = pinsOf.get(boxKey(drawing));
+  if (!read || read.failed) {
+    try {
+      read = await drawingPins(drawing);
+      pinsOf.set(boxKey(drawing), read);
+    } catch (e) {
+      read = { failed: true, words: e.words };
+    }
+  }
+  if (ctx !== mine || !mine.fab) return;
+  mine.fab = { pins: (read.pins ?? []).map(pinRow), read, reading: false, v: mine.fab.v + 1 };
+  if (!mine.fab.pins.length) mine.fab.pins.push(pinRow());
+  render();
+  overlay.querySelector('.pkg-fab input')?.focus();
+}
+
+function closeFab() {
+  ctx.fab = null;
+  ctx.fabEdit = false;
+  quiet('fab');
+  quiet('fab:rows');
+  render();
+}
+
+const stemOf = (name) => String(name ?? '').replace(/\.(docx|pdf)$/i, '');
+
+/**
+ * What the checklist is called and where it goes: over the one there is;
+ * else beside the laser checklist; else into Build Forms beside the drawing
+ * set's folder (drafting's Production/PDFs and Production/Build Forms).
+ */
+function fabTarget() {
+  const drawing = fabDrawing();
+  const own = fabDoc();
+  const laser = laserDoc();
+  const laserName = laser ? laser.key ?? laser.name : '';
+  let dir;
+  if (own) dir = parentPath(own.path);
+  else if (laser) dir = parentPath(laser.path);
+  else {
+    const at = parentPath(drawing.path);
+    dir = joinPath([...splitPath(/^pdfs?$/i.test(lastOf(at) ?? '') ? parentPath(at) : at), 'Build Forms']);
+  }
+  return { dir, name: own ? stemOf(own.key ?? own.name) : fabName(laserName, drawing.name),
+    model: fabModel(laserName, pinsOf.get(boxKey(drawing))?.model, drawing.name) };
+}
+
+/** Why the checklist was not saved, in words. */
+function fabFailure(e, target) {
+  if (e?.library) return `Not saved: ${e.words}`;
+  if (e?.name === 'NotAllowedError') return 'Not saved: saving to the folder was not allowed. Retry and allow it.';
+  if (e?.name === 'TimeoutError') return 'Not saved: the folder did not answer. Retry.';
+  if (e?.name === 'NotFoundError') return `Not saved: ${shortPath(parentPath(target.dir), 2)} not found.`;
+  console.warn('[package] the fab checklist was not saved', e);
+  if (e?.file) return `Not saved: ${e.file} could not be written. Close it if it is open, and retry.`;
+  return 'Not saved: the files could not be written. Retry.';
+}
+
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** Make the checklist's two files and put them in the folder: Word first, so the PDF is the newer and prints. */
+async function saveFab() {
+  const mine = ctx;
+  const f = mine?.fab;
+  if (!f || f.reading || !fabDrawing()) return;
+  const typed = typedPins(f.pins);
+  if (!typed.pins) {
+    const input = overlay.querySelector(`[data-focus="fab:${f.pins[typed.bad].id}:${typed.field}"]`);
+    if (input) refuse(input, typed.field === 'mm' ? 'Enter a length in mm' : 'Enter a whole number');
+    return;
+  }
+  if (working) { tell('fab', 'Not saved: documents being prepared.'); return; }
+  quiet('fab');
+  const target = fabTarget();
+  const test = isTestMode();
+  await busy(fabSave, 'Saving…', async () => {
+    try {
+      // Asked first, while the click still counts: the browser asks only straight after one.
+      if (!test && !(await allowWriting(mine.root))) throw new DOMException('Saving was not allowed', 'NotAllowedError');
+      const data = { fileTitle: target.name, model: target.model, source: sourceLine(f.read),
+        rows: fabRows(mine.fabTemplate, typed.pins), logo: await checklistLogo() };
+      const files = [
+        { name: `${target.name}.docx`, bytes: await buildFabDocx(data), type: DOCX_TYPE },
+        { name: `${target.name}.pdf`, bytes: await buildFabPdf(data), type: 'application/pdf' },
+      ];
+      if (test) {
+        for (const file of files) {
+          const url = URL.createObjectURL(new Blob([file.bytes], { type: file.type }));
+          download(url, file.name);
+          setTimeout(() => URL.revokeObjectURL(url), 120000);
+          await pause(400);                     // one at a time, or the browser drops some
+        }
+      } else {
+        const put = (async () => writeFiles(await folderAt(mine.root, target.dir, { create: true }), files))();
+        if (await within(put, WRITE_WITHIN, LATE, `saving ${target.name}`) === LATE) {
+          throw new DOMException('The folder did not answer', 'TimeoutError');
+        }
+      }
+    } catch (e) {
+      const words = fabFailure(e, target);
+      if (ctx === mine) tell('fab', words, saveFab); else toastFailed(words);
+      return;
+    }
+    if (!test) mine.hooks.onLog?.({ action: 'package', text: `package: ${target.name} made` });
+    toast(test ? `${target.name} downloaded.` : `${target.name} saved.`);
+    if (ctx !== mine) return;
+    closeFab();
+    if (!test) refreshDocs();
+  });
+}
+
+/** A change to the standard rows: every lifter's checklist made from now on. */
+function editFab(change, rest) {
+  const { hooks } = ctx;
+  return edit({ ...rest, key: FAB_KEY,
+    apply: (cur) => ({ rows: change(fabTemplate(cur)), updatedBy: hooks.who ?? null }) });
+}
+
+/** One of a standard row's fields, as typed: the name cannot be left blank. */
+function setFabRow(i, key, input) {
+  const value = input.value.trim();
+  const was = input.dataset.was;
+  if (value === was) return;
+  if (key === 'item' && !value) { refuse(input, 'Enter an item'); return; }
+  if (barred('fab:rows', 'changed')) { input.value = was; return; }
+  const item = ctx.fabTemplate[i]?.item ?? was;
+  editFab((rows) => rows.map((r, j) => (j === i && !r.pins ? { ...r, [key]: value } : r)), {
+    place: 'fab:rows', failed: 'Row not changed',
+    note: key === 'item' ? `package: fab checklist row ${was} renamed ${value}` : `package: fab checklist ${item} quantity set to ${value || 'none'}` });
+}
+
+function moveFabRow(i, by) {
+  const rows = ctx.fabTemplate;
+  const j = i + by;
+  if (j < 0 || j >= rows.length || barred('fab:rows', 'moved')) return;
+  const name = rows[i].pins ? 'pins' : rows[i].item;
+  editFab((cur) => {
+    if (j >= cur.length) return cur;
+    const out = [...cur];
+    [out[i], out[j]] = [out[j], out[i]];
+    return out;
+  }, { place: 'fab:rows', failed: 'Row not moved', note: `package: fab checklist ${name} moved ${by < 0 ? 'up' : 'down'}` });
+}
+
+function removeFabRow(i) {
+  const r = ctx.fabTemplate[i];
+  if (!r || r.pins || barred('fab:rows', 'removed')) return;
+  editFab((rows) => rows.filter((x, j) => !(j === i && x.item === r.item)),
+    { place: 'fab:rows', failed: `${r.item} not removed`, note: `package: fab checklist row ${r.item} removed` });
+}
+
+function addFabRow(item, qty) {
+  const name = item.value.trim();
+  if (!name) { refuse(item, 'Enter an item'); return; }
+  if (barred('fab:rows', 'added')) return;
+  const row = { item: name, qty: qty.value.trim() };
+  editFab((rows) => [...rows, row], { place: 'fab:rows', failed: `${name} not added`, note: `package: fab checklist row ${name} added` });
+  item.value = '';
+  qty.value = '';
+}
+
+/** A field of the panel: its text kept as it is typed, so a redraw keeps it. */
+function fabInput(key, value, label, { max = null, mode = null, put = null } = {}) {
+  const i = el('input');
+  i.type = 'text';
+  i.value = value;
+  i.placeholder = label;
+  i.dataset.focus = key;
+  i.dataset.was = value;
+  i.setAttribute('aria-label', label);
+  if (max) i.maxLength = max;
+  if (mode) i.inputMode = mode;
+  if (put) i.addEventListener('input', () => put(i.value));
+  return i;
+}
+
+/**
+ * The panel: the checklist as it will be made, the drawing's pins in it to
+ * check and change; or, under Edit standard rows, the rows every lifter's has.
+ */
+function drawFab() {
+  const make = overlay.querySelector('[data-act="fab"]');
+  const drawing = ready() && packagesKnown() && !ctx.searching ? fabDrawing() : null;
+  // Offered for any lifter's: once there is one, it is made again under the
+  // same name - from its row instead, while the row offers Make again.
+  const own = drawing ? fabDoc() : null;
+  make.hidden = !drawing || Boolean(ctx.fab) || Boolean(own && docSays(own).includes(PINS_DIFFER));
+  make.disabled = working;
+  make.setAttribute('aria-expanded', String(Boolean(ctx.fab)));
+  const host = $('.pkg-fab');
+  const f = ctx.fab;
+  host.hidden = !f || !fabDrawing();
+  if (host.hidden) return;
+  const off = !editable();
+  const target = fabTarget();
+  const rows = ctx.fabTemplate;
+  if (!fabSave.hasAttribute('aria-busy')) fabSave.disabled = f.reading || working;
+  part(host, [f.v, f.reading, ctx.fabEdit, rows, off, target, noteOf('fab'), noteOf('fab:rows')], () => {
+    const out = [el('div', 'settings-label', ctx.fabEdit ? 'Standard rows' : 'Fabrication checklist')];
+    const btns = el('div', 'pkg-fab-acts');
+    if (ctx.fabEdit) {
+      for (const [i, r] of rows.entries()) {
+        const row = el('div', 'pkg-row pkg-fab-edit');
+        if (r.pins) row.append(el('span', 'pkg-fab-pins', 'Pins from the drawing'), el('span'));
+        else {
+          const item = fabInput(`fabrow:${i}:item`, r.item, 'Item', { max: ITEM_MAX });
+          item.addEventListener('change', () => setFabRow(i, 'item', item));
+          const qty = fabInput(`fabrow:${i}:qty`, r.qty, 'Qty', { max: QTY_MAX });
+          qty.setAttribute('aria-label', `Qty of ${r.item}`);
+          qty.addEventListener('change', () => setFabRow(i, 'qty', qty));
+          for (const n of [item, qty]) n.disabled = off;
+          row.append(field(item), field(qty));
+        }
+        const name = r.pins ? 'pins' : r.item;
+        const up = mini('↑', `fabrow:${i}:up`, () => moveFabRow(i, -1), `Move ${name} up`);
+        const down = mini('↓', `fabrow:${i}:down`, () => moveFabRow(i, 1), `Move ${name} down`);
+        up.disabled = off || i === 0;
+        down.disabled = off || i === rows.length - 1;
+        const tools = el('span', 'pkg-btns');
+        tools.append(up, down);
+        if (!r.pins) {
+          const rm = mini('Remove', `fabrow:${i}:remove`, () => removeFabRow(i), `Remove ${r.item}`);
+          rm.disabled = off;
+          tools.append(rm);
+        }
+        row.append(tools);
+        out.push(row);
+      }
+      const row = el('div', 'pkg-row pkg-fab-edit');
+      const item = fabInput('fabrow:new:item', '', 'Item', { max: ITEM_MAX });
+      const qty = fabInput('fabrow:new:qty', '', 'Qty', { max: QTY_MAX });
+      for (const n of [item, qty]) {
+        n.disabled = off;
+        n.addEventListener('keydown', (e) => { if (e.key === 'Enter') addFabRow(item, qty); });
+      }
+      const add = mini('Add row', 'fabrow:add', () => addFabRow(item, qty));
+      add.disabled = off;
+      row.append(field(item), field(qty), add);
+      out.push(row, noteAt('fab:rows'));
+      btns.append(mini('Done', 'fab:done', () => { ctx.fabEdit = false; quiet('fab:rows'); render(); }));
+      out.push(btns);
+      return out;
+    }
+
+    const read = f.read;
+    out.push(el('div', 'pkg-fab-from', f.reading ? 'Reading the drawing set…'
+      : read?.failed ? (read.words ? `Drawing set not read: ${read.words}` : 'Drawing set could not be read')
+        : !read?.pins?.length ? 'No pin lengths found in the drawing set'
+          : read.dwg ? `From ${drawingRef(read)}` : `From ${fabDrawing().name}`));
+    if (!f.reading) {
+      const sizes = new Set(f.pins.map((p) => p.size).filter(Boolean)).size > 1;
+      for (const r of rows) {
+        if (!r.pins) {
+          const row = el('div', 'pkg-row pkg-fab-row');
+          row.append(el('span', null, r.item), el('span', 'pkg-fab-qty', r.qty));
+          out.push(row);
+          continue;
+        }
+        for (const p of f.pins) {
+          const row = el('div', 'pkg-row pkg-fab-pin');
+          const tag = [sizes ? p.size : '', p.head ? `${p.head} head` : ''].filter(Boolean).join(', ');
+          const mm = fabInput(`fab:${p.id}:mm`, p.mm, 'mm', { mode: 'decimal', put: (v) => { p.mm = v; } });
+          mm.setAttribute('aria-label', 'Pin length in mm');
+          const qty = fabInput(`fab:${p.id}:qty`, p.qty, 'Qty', { mode: 'numeric', put: (v) => { p.qty = v; } });
+          qty.setAttribute('aria-label', 'Pin quantity');
+          mm.addEventListener('keydown', (e) => { if (e.key === 'Enter') saveFab(); });
+          qty.addEventListener('keydown', (e) => { if (e.key === 'Enter') saveFab(); });
+          const rm = mini('Remove', `fab:${p.id}:remove`, () => {
+            f.pins = f.pins.filter((x) => x !== p);
+            f.v++;
+            render();
+          }, 'Remove pin');
+          row.append(el('span', null, tag ? `Pin (${tag})` : 'Pin'), field(mm), el('span', 'pkg-fab-unit', 'mm'), field(qty), rm);
+          out.push(row);
+        }
+        const more = el('div', 'pkg-row pkg-fab-more');
+        more.append(mini('Add pin', 'fab:add', () => {
+          f.pins.push(pinRow());
+          f.v++;
+          render();
+          overlay.querySelector(`[data-focus="fab:${f.pins.at(-1).id}:mm"]`)?.focus();
+        }));
+        out.push(more);
+      }
+      const where = el('div', 'pkg-row pkg-fab-where');
+      where.append(el('span', 'pkg-kind', 'Saves to'), pathCell(joinPath([...splitPath(target.dir), target.name])));
+      out.push(where);
+    }
+    const editRows = mini('Edit standard rows', 'fab:edit', () => { ctx.fabEdit = true; quiet('fab'); render(); });
+    btns.append(fabSave, editRows, mini('Cancel', 'fab:cancel', closeFab));
+    out.push(btns, noteAt('fab'));
+    return out;
+  });
+}
+
+// Made once: one that is busy saving is not replaced by a redraw.
+const fabSave = mini('Save', 'fab:save', () => saveFab());
 
 /** A select whose choice is kept: put back when it cannot be changed, and when the change is refused. */
 function keptSelect(key, label, value, options, set) {

@@ -150,30 +150,49 @@ function widenLines(doc, L) {
   return widened;
 }
 
+/** A page's text as pdf.js gives it, as plain items: the text, where it starts, how wide and how big. */
+const itemsOf = (text) => text.items.filter((t) => 'str' in t).map((t) => ({
+  str: t.str, x: t.transform[4], y: t.transform[5], w: t.width,
+  size: Math.hypot(t.transform[2], t.transform[3]) || t.height,
+}));
+
+/** A PDF opened by pdf.js, for `use`, and closed again whatever happens. */
+async function readPdf(bytes, use) {
+  const reader = await pdfjs();
+  // pdf.js takes the buffer it is given, so it gets a copy.
+  const src = await reader.getDocument({ data: new Uint8Array(bytes).slice(), isEvalSupported: false }).promise;
+  try { return await use(src); } finally { await src.destroy(); }
+}
+
 /**
  * The page of a checklist PDF that has the box, and where on it the values
  * go (see `stampPlan`); no plan when none has.
  * @returns {Promise<{plan: Object|null, pageIndex: number}>}
  */
-async function findBox(bytes) {
-  const reader = await pdfjs();
-  // pdf.js takes the buffer it is given, so it gets a copy.
-  const src = await reader.getDocument({ data: new Uint8Array(bytes).slice(), isEvalSupported: false }).promise;
-  let plan = null;
-  let pageIndex = -1;
-  try {
+function findBox(bytes) {
+  return readPdf(bytes, async (src) => {
+    let plan = null;
+    let pageIndex = -1;
     for (let n = 1; n <= src.numPages && !plan; n++) {
-      const text = await (await src.getPage(n)).getTextContent();
-      plan = stampPlan(text.items.filter((t) => 'str' in t).map((t) => ({
-        str: t.str, x: t.transform[4], y: t.transform[5], w: t.width,
-        size: Math.hypot(t.transform[2], t.transform[3]) || t.height,
-      })));
+      plan = stampPlan(itemsOf(await (await src.getPage(n)).getTextContent()));
       if (plan) pageIndex = n - 1;
     }
-  } finally {
-    await src.destroy();
-  }
-  return { plan, pageIndex };
+    return { plan, pageIndex };
+  });
+}
+
+/**
+ * Every page's text, for reading what a drawing set or a checklist says
+ * (fab-checklist.js). Text only: nothing is drawn.
+ * @param {ArrayBuffer|Uint8Array} bytes
+ * @returns {Promise<Array<Array<{str: string, x: number, y: number, w: number, size: number}>>>}
+ */
+export function pageTexts(bytes) {
+  return readPdf(bytes, async (src) => {
+    const out = [];
+    for (let n = 1; n <= src.numPages; n++) out.push(itemsOf(await (await src.getPage(n)).getTextContent()));
+    return out;
+  });
 }
 
 /**
@@ -191,9 +210,11 @@ export async function hasBox(bytes, form) {
 /**
  * A checklist PDF ready to print: every line thick enough to print as a line
  * (see `MIN_LINE_PT`), and the production number and due date written in -
- * the blanks covered, each value in place and underlined (see `stampPlan`).
+ * the blanks covered, each value in place and underlined (see `stampPlan`),
+ * the line run on under a value longer than the others' - and the lifter
+ * where the checklist has a line for it.
  * @param {ArrayBuffer|Uint8Array} bytes
- * @param {{prodNo: string, due: string}} values
+ * @param {{prodNo: string, due: string, lifter?: string}} values
  * @returns {Promise<{bytes: Uint8Array, filled: number, widened: number}>}
  *          `filled` is 0 when no page has the box, and nothing is then written in
  */
@@ -209,13 +230,24 @@ export async function stampChecklistPdf(bytes, values) {
     const page = doc.getPage(pageIndex);
     const font = await doc.embedFont(StandardFonts.Helvetica);
     const ink = rgb(0, 0, 0);
+    const wideAt = (value, size) => { try { return font.widthOfTextAtSize(value, size); } catch { return 0; } };
     for (const line of plan.lines) {
+      // A line of its own (the lifter's) has its own place and size.
+      const { valueX, size: at } = line.valueX === undefined ? plan : line;
+      const value = String(values?.[line.key] ?? '');
+      // A value too long for the page - a lifter's name can be - is made
+      // smaller to fit, to 8pt at least: to the page's edge in the box, to
+      // its margin on a line of its own.
+      const right = page.getWidth() - (line.valueX === undefined ? 40 : 72);
+      let size = at;
+      while (size > 8 && wideAt(value, size) > right - valueX) size -= 0.5;
+      const endX = Math.max(line.endX ?? plan.endX, valueX + wideAt(value, size) + at * 0.2);
       const [x0, y0, x1, y1] = line.cover;
-      page.drawRectangle({ x: x0, y: y0, width: x1 - x0, height: y1 - y0, color: rgb(1, 1, 1) });
-      page.drawText(String(values?.[line.key] ?? ''), { x: plan.valueX, y: line.baseline, size: plan.size, font, color: ink });
-      const under = line.baseline - plan.size * 0.12;
-      page.drawLine({ start: { x: plan.valueX, y: under }, end: { x: plan.endX, y: under },
-        thickness: Math.max(0.6, plan.size * 0.05), color: ink });
+      page.drawRectangle({ x: x0, y: y0, width: Math.max(x1, endX + at * 0.1) - x0, height: y1 - y0, color: rgb(1, 1, 1) });
+      page.drawText(value, { x: valueX, y: line.baseline, size, font, color: ink });
+      const under = line.baseline - at * 0.12;
+      page.drawLine({ start: { x: valueX, y: under }, end: { x: endX, y: under },
+        thickness: Math.max(0.6, at * 0.05), color: ink });
     }
   }
   if (!plan && !widened) return { bytes: new Uint8Array(bytes), filled: 0, widened };
@@ -225,9 +257,10 @@ export async function stampChecklistPdf(bytes, values) {
 export const DOCX_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
 /**
- * A checklist with the production number and due date written in.
+ * A checklist with the production number and due date written in, and the
+ * lifter where it has a line for it.
  * @param {ArrayBuffer|Uint8Array} bytes  the .docx as drafting saved it
- * @param {{prodNo: string, due: string}} values
+ * @param {{prodNo: string, due: string, lifter?: string}} values
  * @returns {Promise<{bytes: Uint8Array, filled: number}>} `filled` is 0 when the
  *          document has no box to fill, and the bytes are then a plain copy
  */

@@ -103,6 +103,49 @@ export async function allowRoot(handle) {
   return (await handle.requestPermission({ mode: 'read' })) === 'granted';
 }
 
+/**
+ * May the board save into Stella Systems? The browser asks the person the
+ * first time - the board otherwise only ever reads - and a click has to have
+ * started it, before anything else is waited for: the browser lets a page ask
+ * only straight after one (the fabrication checklist, fab-checklist.js).
+ */
+export async function allowWriting(root) {
+  let state = null;
+  try { state = await within(root.queryPermission({ mode: 'readwrite' }), STORE_WITHIN, null, 'the save permission'); }
+  catch { state = null; }
+  if (state === 'granted') return true;
+  return (await root.requestPermission({ mode: 'readwrite' })) === 'granted';
+}
+
+/** The folder at a path below Stella Systems; its last folder made when `create` and it is not there. */
+export async function folderAt(root, path, { create = false } = {}) {
+  const parts = splitPath(path);
+  let dir = root;
+  for (const [i, name] of parts.entries()) dir = await dir.getDirectoryHandle(name, { create: create && i === parts.length - 1 });
+  return dir;
+}
+
+/**
+ * Files written into a folder, one after another, each replacing any of its
+ * name. The browser writes a file aside and puts it in place on close, so one
+ * that fails - open in Word, say - is left as it was.
+ * @param {Array<{name: string, bytes: Uint8Array}>} files
+ */
+export async function writeFiles(dir, files) {
+  for (const { name, bytes } of files) {
+    let w = null;
+    try {
+      const h = await dir.getFileHandle(name, { create: true });
+      w = await h.createWritable();
+      await w.write(bytes);
+      await w.close();
+    } catch (e) {
+      await w?.abort?.().catch(() => {});
+      throw Object.assign(e, { file: name });
+    }
+  }
+}
+
 /** Point this PC at its Stella Systems folder. Needs a click to have started it. */
 export async function chooseRoot() {
   const handle = await window.showDirectoryPicker({ id: 'stella-systems', mode: 'read' });
