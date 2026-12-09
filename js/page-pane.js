@@ -78,6 +78,12 @@ export function pagePane(page, { focus = null, label = '', pixels = PIXELS, sett
     return { z, x: (w - W * z) / 2, y: (h - H * z) / 2 };
   }
 
+  /** Pins near an edge of the page: the page moved in to fill the pane, not the pane left part empty. */
+  function fill(v) {
+    const [w, h] = size();
+    return { z: v.z, x: W * v.z > w ? clamp(v.x, w - W * v.z, 0) : v.x, y: H * v.z > h ? clamp(v.y, h - H * v.z, 0) : v.y };
+  }
+
   /** Where it opens: the pins and a margin round them, or the whole page. */
   function home() {
     if (!focus) return whole();
@@ -89,7 +95,7 @@ export function pagePane(page, { focus = null, label = '', pixels = PIXELS, sett
     const pad = Math.max(r.x1 - r.x0, r.y1 - r.y0) * 0.4 + 24;
     const [w, h] = size();
     const z = Math.max(fit(), Math.min(HOME_ZOOM, w / (r.x1 - r.x0 + 2 * pad), h / (r.y1 - r.y0 + 2 * pad)));
-    return keepOn({ z, x: w / 2 - ((r.x0 + r.x1) / 2) * z, y: h / 2 - ((r.y0 + r.y1) / 2) * z });
+    return keepOn(fill({ z, x: w / 2 - ((r.x0 + r.x1) / 2) * z, y: h / 2 - ((r.y0 + r.y1) / 2) * z }));
   }
 
   function show() {
