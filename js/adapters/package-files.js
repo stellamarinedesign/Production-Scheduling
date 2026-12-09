@@ -150,30 +150,49 @@ function widenLines(doc, L) {
   return widened;
 }
 
+/** A page's text as pdf.js gives it, as plain items: the text, where it starts, how wide and how big. */
+const itemsOf = (text) => text.items.filter((t) => 'str' in t).map((t) => ({
+  str: t.str, x: t.transform[4], y: t.transform[5], w: t.width,
+  size: Math.hypot(t.transform[2], t.transform[3]) || t.height,
+}));
+
+/** A PDF opened by pdf.js, for `use`, and closed again whatever happens. */
+async function readPdf(bytes, use) {
+  const reader = await pdfjs();
+  // pdf.js takes the buffer it is given, so it gets a copy.
+  const src = await reader.getDocument({ data: new Uint8Array(bytes).slice(), isEvalSupported: false }).promise;
+  try { return await use(src); } finally { await src.destroy(); }
+}
+
 /**
  * The page of a checklist PDF that has the box, and where on it the values
  * go (see `stampPlan`); no plan when none has.
  * @returns {Promise<{plan: Object|null, pageIndex: number}>}
  */
-async function findBox(bytes) {
-  const reader = await pdfjs();
-  // pdf.js takes the buffer it is given, so it gets a copy.
-  const src = await reader.getDocument({ data: new Uint8Array(bytes).slice(), isEvalSupported: false }).promise;
-  let plan = null;
-  let pageIndex = -1;
-  try {
+function findBox(bytes) {
+  return readPdf(bytes, async (src) => {
+    let plan = null;
+    let pageIndex = -1;
     for (let n = 1; n <= src.numPages && !plan; n++) {
-      const text = await (await src.getPage(n)).getTextContent();
-      plan = stampPlan(text.items.filter((t) => 'str' in t).map((t) => ({
-        str: t.str, x: t.transform[4], y: t.transform[5], w: t.width,
-        size: Math.hypot(t.transform[2], t.transform[3]) || t.height,
-      })));
+      plan = stampPlan(itemsOf(await (await src.getPage(n)).getTextContent()));
       if (plan) pageIndex = n - 1;
     }
-  } finally {
-    await src.destroy();
-  }
-  return { plan, pageIndex };
+    return { plan, pageIndex };
+  });
+}
+
+/**
+ * Every page's text, for reading what a drawing set or a checklist says
+ * (fab-checklist.js). Text only: nothing is drawn.
+ * @param {ArrayBuffer|Uint8Array} bytes
+ * @returns {Promise<Array<Array<{str: string, x: number, y: number, w: number, size: number}>>>}
+ */
+export function pageTexts(bytes) {
+  return readPdf(bytes, async (src) => {
+    const out = [];
+    for (let n = 1; n <= src.numPages; n++) out.push(itemsOf(await (await src.getPage(n)).getTextContent()));
+    return out;
+  });
 }
 
 /**
