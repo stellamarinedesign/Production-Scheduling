@@ -1046,7 +1046,7 @@ async function commitImport() {
   queueImportQuestions({ all: true });
 
   // What the ERP moved on each job, and the jobs it added, into each job's
-  // change history. After the commit and never awaited: see logImportChanges.
+  // order history. After the commit and never awaited: see logImportChanges.
   logImportChanges(diff, { board: state.board, by: Auth.user?.email ?? 'local',
     importAt: state.source.retrievedAt, toast: toastFailed });
 
@@ -1311,7 +1311,7 @@ function wireControls() {
 
   for (const t of TABS) {
     const cap = t[0].toUpperCase() + t.slice(1);
-    $(`tab${cap}Btn`).addEventListener('click', () => showTab(t));
+    $(`tab${cap}Btn`).addEventListener('click', () => { if (state.importPage) showImportPage(false); showTab(t); });
   }
   wireBoardShell();
   $('importNav').addEventListener('click', () => showImportPage(true));
@@ -1428,8 +1428,8 @@ function showTab(which) {
   for (const t of TABS) {
     const cap = t[0].toUpperCase() + t.slice(1);
     $(`tab${cap}`).classList.toggle('offstage', which !== t);
-    $(`tab${cap}Btn`).setAttribute('aria-current', which === t ? 'page' : 'false');
   }
+  markViews();
   // The Gantt measures itself to scroll to today, and the print preview
   // measures itself to fit the page. Neither can do that while off-canvas, so
   // both are drawn on arrival rather than on rebuild.
@@ -1547,11 +1547,25 @@ function setPrintLane(lane, { render = true } = {}) {
 function showImportPage(on) {
   state.importPage = on;
   $('importPage').hidden = !on;
-  $('boardWrap').hidden = on || !state.rows;
+  // The import page is beside the sidebar, so the frame is up for it too; the
+  // board's own views give way while it is, and go from the sidebar while
+  // there is no board to show.
+  const wrap = $('boardWrap');
+  wrap.hidden = !on && !state.rows;
+  wrap.classList.toggle('is-importing', on);
+  wrap.classList.toggle('no-board', !state.rows);
   $('provenance').hidden = on || !state.source;
-  $('importNav').setAttribute('aria-current', on ? 'page' : 'false');
-  $('boardNav').setAttribute('aria-current', on ? 'false' : 'page');
+  markViews();
   if (on) renderImport();
+}
+
+/** The sidebar's mark: Import while its page is up, else the view on screen. */
+function markViews() {
+  for (const t of TABS) {
+    const cap = t[0].toUpperCase() + t.slice(1);
+    $(`tab${cap}Btn`).setAttribute('aria-current', !state.importPage && state.tab === t ? 'page' : 'false');
+  }
+  $('importNav').setAttribute('aria-current', state.importPage ? 'page' : 'false');
 }
 
 // ---------------------------------------------------------------------------
@@ -1583,7 +1597,9 @@ function redraw() {
   // layout, and an unmeasured board would claim to fit at any horizon. Not
   // while the import page is up, though - a live edit from another manager
   // must not shove the board back on screen mid-review.
-  $('boardWrap').hidden = Boolean(state.importPage);
+  // The import page is in the same frame: its class keeps the board out of sight.
+  $('boardWrap').hidden = false;
+  $('boardWrap').classList.remove('no-board');
   $('provenance').hidden = false;
 
   const host = $('printPreview');
@@ -2154,7 +2170,9 @@ function jobRow(j, { full = false } = {}) {
   part.addEventListener('click', () => togglePartOrder(j));
   fold.append(part);
 
-  fold.append(statusControl(j));
+  // The status and Complete, kept together at the end of the tools.
+  const end = el('span', 'am-end');
+  end.append(statusControl(j));
 
   // On a phone the hull is a line of the row, too small to press: changed here.
   const hullEdit = el('button', 'mini hull-edit', j.hull ? 'Edit hull' : 'Add hull');
@@ -2169,9 +2187,10 @@ function jobRow(j, { full = false } = {}) {
   const done = el('button', 'mini act-done', 'Complete');
   done.title = 'Mark completed \u2014 off the board for good, reversible from History';
   done.addEventListener('click', () => openCompleteDialog([j]));
-  fold.append(done);
+  end.append(done);
+  fold.append(end);
 
-  const changes = el('button', 'mini', 'Change history');
+  const changes = el('button', 'mini', 'Order history');
   changes.addEventListener('click', () => openItemHistory(j));
   fold.append(changes);
 

@@ -1,4 +1,4 @@
-// item-history.js — one job's change history, and what an import moved.
+// item-history.js — one job's order history, and what an import moved.
 //
 // Two questions a manager asks of a job: what has been done to it, and when
 // the ERP moved it. The first was already answered by the activity log, a line
@@ -286,7 +286,7 @@ function build() {
   overlay = el('div', 'overlay');
   overlay.id = 'historyOverlay';
   const box = el('div', 'box wide history');
-  box.append(el('h3', null, 'Change history'), el('div', 'lede'), el('div', 'ih-list'));
+  box.append(el('h3', null, 'Order history'), el('div', 'lede'), el('div', 'ih-list'));
   const acts = el('div', 'actions');
   const close = el('button', 'ghost', 'Close');
   close.addEventListener('click', hide);

@@ -316,7 +316,7 @@ export const HELP = [
         q: 'Where are the row buttons?',
         a: [
           'Hide stays on the row, since it is the one used in passing. The rest - '
-          + 'Package, Label, Part order, the status, Complete and Change history - are '
+          + 'Package, Label, Part order, Order history, the status and Complete - are '
           + 'folded beneath: click the row, '
           + 'or its caret, and they come out under it; click again to put them away. '
           + 'A row stays open through an edit.',
@@ -572,7 +572,7 @@ export const HELP = [
       {
         q: 'What has changed on a job?',
         a: [
-          'Open the row and press Change history: every change to the job, newest first. A '
+          'Open the row and press Order history: every change to the job, newest first. A '
           + 'status set by hand, Complete and Reopen, Hide and Show, a label, a hull and a '
           + 'part mark are the lines the log already keeps. An import adds a line for '
           + 'each job it moved — the start and end dates, the quantity, the description, '

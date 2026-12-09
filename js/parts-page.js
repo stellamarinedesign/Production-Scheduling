@@ -40,6 +40,7 @@ import {
 import { startup, keepWatch, deviceCache, recallSession, rememberSession, forgetDevice, hold, isHeld, LOST_FOR } from './boot.js';
 import { isConfigured } from './firebase.js';
 import { savedCopyAllowed, hubNote } from './hub-bridge.js';
+import { sideLabel } from './board-shell.js';
 import './press.js';
 
 const $ = (id) => document.getElementById(id);
@@ -456,17 +457,36 @@ function showTab(which) {
 // provenance
 // ---------------------------------------------------------------------------
 function renderProvenance() {
-  const when = record?.exportDate ?? null;
-  $('partsAsOf').textContent = when ? fmtDate(when) : '—';
-  const stale = $('partsStale');
+  const r = record;
+  // The file and when it was loaded, where the list kept them.
+  $('partsSourceAt').hidden = !r?.sourceLabel;
+  $('partsSource').textContent = r?.sourceLabel ?? '';
+  const at = r?.importedAt ? new Date(r.importedAt) : null;
+  const loaded = at && !Number.isNaN(at.getTime());
+  $('partsWhenAt').hidden = !loaded;
+  $('partsWhen').textContent = loaded ? at.toLocaleString('en-AU', {
+    day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit',
+  }) : '';
+  const by = $('partsBy');
+  by.hidden = !r?.importedBy || r.importedBy === who;
+  by.querySelector('b').textContent = r?.importedBy ?? '';
+  // How old is the ERP's own date, as it always was here: the list is only as
+  // fresh as the export.
+  const when = r?.exportDate ?? null;
+  $('partsAsOf').textContent = when ? fmtDay(when) : '—';
   const days = when ? ageInDays(when) : null;
-  if (days !== null && days > STALE_DAYS) {
-    stale.hidden = false;
-    stale.textContent = `${days} days old — ask for a fresh export`;
-  } else {
-    stale.hidden = true;
-  }
+  const age = $('partsAge');
+  age.textContent = days === null ? '' : days <= 0 ? 'today' : `${count(days, 'day')} old`;
+  age.classList.toggle('stale', days !== null && days > STALE_DAYS);
+  if (days !== null && days > STALE_DAYS) age.textContent += ' — ask for a fresh export';
 }
+
+/** A calendar day as the board writes one: 16/09/2026. */
+const fmtDay = (iso) => {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? String(iso).slice(0, 10)
+    : d.toLocaleDateString('en-AU', { day: '2-digit', month: '2-digit', year: 'numeric' });
+};
 
 const fmtDate = (iso) => {
   const d = new Date(iso);
@@ -1486,7 +1506,7 @@ function renderFix() {
   const list = fixList(overrides, partsById);
   const review = list.filter((o) => o.status === 'review');
   const pending = list.filter((o) => o.status === 'pending');
-  $('ptFixBtn').textContent = list.length ? `Corrections (${list.length})` : 'Corrections';
+  sideLabel($('ptFixBtn'), 'Corrections', list.length);
 
   // --- review queue ---
   const rq = $('reviewQueue');
