@@ -40,6 +40,7 @@ import {
   printsByDefault, batchTicks, skipFrom, checklistDoc, printsAsPdf, downloadsAsWord, WHY_TEXT,
   ownSources, withSources, skipFor, isEmptyPackage, samePackages, LIBRARY_KEY, NONE, normaliseLibrary, newItemId, groupsOf, fillValues,
   standardFor, withChoice, withStandardSources, withItem, withoutItem, usesOf, withCategoryDefault,
+  hasCopies, copiesFor, copiesFrom, copiesCount, copiesSaved, unitsOf,
 } from './packages.js';
 import {
   packagesKnown, packagesNow, adoptPackages, readPackages, changePackage, unsentFor,
@@ -53,7 +54,7 @@ import {
   droppedHandles, allowWriting, folderAt, writeFiles,
 } from './stella-folder.js';
 import {
-  fillChecklistDocx, stampChecklistPdf, hasBox, mergePdfs, DOCX_TYPE, jszip, pdflib, pdfjs, pageTexts, openPage,
+  fillChecklistDocx, stampChecklistPdf, copiesPdf, hasBox, mergePdfs, DOCX_TYPE, jszip, pdflib, pdfjs, pageTexts, openPage,
 } from './adapters/package-files.js';
 import { pagePane } from './page-pane.js';
 import { buildFabPdf, buildFabDocx, checklistLogo } from './adapters/fab-files.js';
@@ -129,7 +130,7 @@ export async function openPackageDialog(job, hooks = {}) {
   given = hooks.packages ?? null;
   ctx = { id: ++ids, job, hooks, packages: {}, library: normaliseLibrary(null), plinths: null, scope: SCOPE.item, scopeSet: false,
     root: null, state: supported() ? 'checking' : 'unsupported', load: 'reading', loadWords: '',
-    docs: [], missing: new Set(), unread: new Set(), suggestions: [], ticks: new Map(), searching: false, search: 0, searched: '',
+    docs: [], missing: new Set(), unread: new Set(), suggestions: [], ticks: new Map(), copies: new Map(), searching: false, search: 0, searched: '',
     notes: new Map(), whole: null, manage: false, pending: [], saved: false,
     fab: null, fabEdit: false, fabTemplate: fabTemplate(null) };
   const mine = ctx;
@@ -565,9 +566,13 @@ function ticked(docs) {
     .sort((a, b) => Number(isPdfKind(a.kind)) - Number(isPdfKind(b.kind)));
   // A checklist that comes plain and for a batch: the job's quantity picks.
   const batch = batchTicks(found, ctx.job.qty);
+  const saved = copiesSaved(ctx.job, ctx.packages, ctx.scope);
   return found.map((d) => {
     const on = batch.has(d.path) ? batch.get(d.path) : printsByDefault(d.path, d.lastModified, skip);
-    return { ...d, checked: ctx.ticks.get(d.path) ?? on, defaultOn: on, byQty: batch.has(d.path) };
+    const doc = { ...d, checked: ctx.ticks.get(d.path) ?? on, defaultOn: on, byQty: batch.has(d.path) };
+    if (!hasCopies(d)) return doc;
+    const copies = copiesFor(d, ctx.job.qty, saved);
+    return { ...doc, defaultCopies: copies, copies: ctx.copies.get(d.path) ?? String(copies) };
   });
 }
 
@@ -931,15 +936,24 @@ function renameItem(id, field, input) {
       note: `package: standard item ${it.name} ${field === 'name' ? 'renamed' : 'moved to group'} ${v}` });
 }
 
-/** The ticks as they stand become the ones every job on this package starts with. */
+/** The ticks and copies as they stand become the ones every job on this package starts with. */
 function saveDefaults() {
-  if (!ctx || ctx.saved || barred('defaults', 'saved')) return;
+  if (!ctx || ctx.saved || barred('defaults', 'saved') || copiesRefused(ctx.docs)) return;
   const mine = ctx;
-  const { docs } = mine;
+  const { docs, job } = mine;
   const skip = skipFrom(docs);
+  const copies = copiesFrom(docs, job.qty, copiesSaved(job, mine.packages, mine.scope));
   // A folder that could not be searched this time keeps what it was told before.
   const unseen = [...mine.missing, ...mine.unread];
-  const kept = (cur) => (cur?.skip ?? []).filter((s) => unseen.some((p) => s.path === p || s.path.startsWith(`${p}/`)));
+  const unseenIn = (list) => (list ?? []).filter((s) => unseen.some((p) => s.path === p || s.path.startsWith(`${p}/`)));
+  const kept = (cur) => unseenIn(cur?.skip);
+  const keptCopies = (cur) => unseenIn(cur?.copies).filter((s) => !copies.some((c) => c.path === s.path));
+  // Read as copiesFrom keeps them: the job's quantity, where it is more than one, is one per unit.
+  const units = unitsOf(job.qty);
+  const changed = docs.filter((d) => hasCopies(d) && d.checked && copiesCount(d.copies) !== d.defaultCopies).map((d) => {
+    const n = copiesCount(d.copies);
+    return `${lastOf(d.path)} ${units > 1 && n === units ? 'one per unit' : count(n, 'copy', 'copies')} by default`;
+  });
   const btn = overlay.querySelector('[data-act="defaults"]');
   btn.style.minWidth = `${Math.ceil(btn.getBoundingClientRect().width)}px`;
   const shown = (on) => {
@@ -949,10 +963,13 @@ function saveDefaults() {
   };
   shown(true);
   $('.pkg-said').textContent = 'Saved';
-  editPackage((cur) => ({ skip: [...skip, ...kept(cur)] }), { place: 'defaults', failed: 'Default not saved',
-    note: skip.length
-      ? `package: ${skip.map((s) => lastOf(s.path)).join(', ')} unticked by default`
-      : 'package: everything ticked by default',
+  editPackage((cur) => {
+    const keep = [...copies, ...keptCopies(cur)];
+    // A package that has never had copies of its own is written without them.
+    return { skip: [...skip, ...kept(cur)], ...(keep.length || cur?.copies ? { copies: keep } : {}) };
+  }, { place: 'defaults', failed: 'Default not saved',
+    note: `package: ${[skip.length ? `${skip.map((s) => lastOf(s.path)).join(', ')} unticked by default`
+      : 'everything ticked by default', ...changed].join('; ')}`,
     back: () => shown(false), again: saveDefaults });
 }
 
@@ -1035,22 +1052,25 @@ async function prepare(act, list, failed, again, each, finish) {
  */
 async function printPackage() {
   const list = picked(printsAsPdf);
-  if (!list.length || working) return;
+  if (!list.length || working || copiesRefused(list)) return;
   const mine = ctx;
   const { job } = mine;
   const title = `${job.prod_no} package`;
+  // As they are when Print is pressed: a number typed while it prepares is for the next.
+  const copies = new Map(list.filter(hasCopies).map((d) => [d.path, copiesCount(d.copies)]));
   const got = await prepare('print', list, 'Package not printed', printPackage, async (d) => {
     const bytes = await bytesOf(d);
     if (d.kind !== 'checklist') return bytes;
     const out = await stampChecklistPdf(bytes, fillValues(job));
     boxes.set(boxKey(d), out.filled > 0);
-    return out.bytes;
+    // Its copies one after another, where it prints.
+    return copiesPdf(out.bytes, copies.get(d.path) ?? 1);
   }, async (made, leaveOut, any) => {
     let pdf = null;
     if (made.length === 1) pdf = new Uint8Array(made[0].out);
     else if (made.length) pdf = await mergePdfs(made.map((m) => m.out), { title, leftOut: (i, e) => leaveOut(made[i].d, e) });
     if (!any()) return;
-    try { await printPdf(pdf); } catch (e) {
+    try { await (printer ?? printPdf)(pdf); } catch (e) {
       // The page could not print it: the PDF itself instead, to print from there.
       console.warn('[package] the print dialog did not open', e);
       const url = URL.createObjectURL(new Blob([pdf], { type: 'application/pdf' }));
@@ -1067,6 +1087,10 @@ async function printPackage() {
 }
 
 let printFrame = null;
+let printer = null;
+
+/** Tests: what a package's PDF goes to in place of the print dialog; null puts the dialog back. */
+export const _printWith = (fn) => { printer = fn; };
 
 /**
  * Print a PDF from an unseen frame in this page, so the print dialog opens
@@ -1329,7 +1353,10 @@ function drawDocs() {
   const host = $('.pkg-docs');
   host.setAttribute('aria-busy', String(ctx.searching));
   const none = ctx.docs.length ? '' : noDocs();
-  part(host, [none, ctx.searching, ctx.docs.map((d) => [d.path, d.name, d.kind, d.checked, d.where, d.lastModified, docSays(d)])], () => {
+  // A column for copies where there is a checklist to print in them.
+  const withCopies = ctx.docs.some(hasCopies);
+  host.classList.toggle('has-copies', withCopies);
+  part(host, [none, ctx.searching, ctx.docs.map((d) => [d.path, d.name, d.kind, d.checked, d.where, d.lastModified, docSays(d), d.defaultCopies])], () => {
     if (none) return [el('div', 'pkg-none', none)];
     const rows = ctx.docs.map((d) => {
       const row = el('label', 'pkg-doc');
@@ -1339,7 +1366,7 @@ function drawDocs() {
       box.dataset.focus = `doc:${d.path}`;
       box.addEventListener('change', () => tick(d.path, box.checked));
       row.append(box, el('span', 'pkg-kind', KIND_LABEL[d.kind] ?? ''), el('span', 'pkg-name', d.name),
-        el('span', 'pkg-where', d.where), el('span', 'pkg-date', fmtDate(d.lastModified)));
+        el('span', 'pkg-where', d.where), withCopies ? copiesCell(d, row) : null, el('span', 'pkg-date', fmtDate(d.lastModified)));
       const says = docSays(d);
       if (says.length) {
         const line = el('span', 'pkg-says');
@@ -1351,6 +1378,51 @@ function drawDocs() {
     });
     return ctx.searching ? [...rows, el('div', 'pkg-none', SEARCHING)] : rows;
   });
+}
+
+/** A ticked checklist's copies, for this print. */
+function copiesCell(d, row) {
+  const cell = el('span', 'pkg-copies');
+  if (!hasCopies(d) || !d.checked) return cell;
+  const input = el('input');
+  input.type = 'text';
+  input.inputMode = 'numeric';
+  input.maxLength = 3;
+  input.value = d.copies;
+  input.dataset.focus = `copies:${d.path}`;
+  input.setAttribute('aria-label', 'Copies');
+  input.addEventListener('input', () => setCopies(d.path, input.value));
+  // The word is the field's, not the tick's.
+  cell.addEventListener('click', (e) => {
+    if (e.target === input) return;
+    e.preventDefault();
+    input.focus();
+  });
+  cell.append(el('span', 'pkg-copies-word', 'Copies'), input);
+  // A number refused is said under the row, not squeezed in beside the field (field.js).
+  row.classList.add('inline');
+  return cell;
+}
+
+function setCopies(path, typed) {
+  const d = ctx.docs.find((x) => x.path === path);
+  if (!d) return;
+  d.copies = typed;
+  ctx.copies.set(path, typed);
+  ctx.saved = false;
+  quiet('defaults');
+  render();
+}
+
+const COPIES_REFUSED = 'Enter a whole number';
+
+/** A ticked checklist whose copies are not a number, refused at its field; false when there is none. */
+function copiesRefused(docs) {
+  const d = docs.find((x) => hasCopies(x) && x.checked && copiesCount(x.copies) === null);
+  if (!d) return false;
+  const input = overlay.querySelector(`[data-focus="${CSS.escape(`copies:${d.path}`)}"]`);
+  if (input) refuse(input, COPIES_REFUSED);
+  return true;
 }
 
 function tick(path, on) {
@@ -1396,7 +1468,8 @@ function drawActions() {
 
   // Something to keep, and for a moment that it was.
   const keep = act('defaults');
-  const differ = ctx.docs.some((d) => d.checked !== d.defaultOn && !d.byQty);
+  const differ = ctx.docs.some((d) => (d.checked !== d.defaultOn && !d.byQty)
+    || (hasCopies(d) && d.checked && copiesCount(d.copies) !== d.defaultCopies));
   keep.hidden = !ctx.saved && !differ;
   keep.disabled = !ctx.saved && (ctx.searching || !editable());
   keep.classList.toggle('ok', ctx.saved);

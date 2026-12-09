@@ -199,9 +199,16 @@ export function skipFor(job, packages, scope) {
   return packages?.[packageKey(SCOPE.item, job)]?.skip ?? [];
 }
 
+/** The copies a package's checklists start with: its own, else - a job's - its code's. */
+export function copiesSaved(job, packages, scope) {
+  const mine = packages?.[packageKey(scope, job)];
+  if (mine?.copies || scope === SCOPE.item) return mine?.copies ?? [];
+  return packages?.[packageKey(SCOPE.item, job)]?.copies ?? [];
+}
+
 /** A package with nothing left in it is removed rather than kept. */
 export const isEmptyPackage = (p) => !p?.sources?.length && !Object.keys(p?.standard ?? {}).length
-  && !p?.skip?.length && !p?.plinthModel;
+  && !p?.skip?.length && !p?.copies?.length && !p?.plinthModel;
 
 const contents = (v) => {
   if (Array.isArray(v)) return v.map(contents);
@@ -862,3 +869,69 @@ export function batchTicks(docs, qty) {
 export const skipFrom = (docs) => (docs ?? [])
   .filter((d) => !d.checked)
   .map((d) => ({ path: d.path, modified: d.lastModified ?? 0 }));
+
+// ---------------------------------------------------------------------------
+// copies
+//
+// A part checklist goes in each box for delivery, and a Riv checklist goes
+// with each unit too, so each prints once per unit of the job; any other
+// checklist once. A package can keep another number for a checklist:
+// `copies`, each `{path, unit: true}` - one per unit - or `{path, n}`.
+// ---------------------------------------------------------------------------
+
+const PER_UNIT_RE = /(?:parts?|riv)[\s_-]*check\s*-?\s*list/i;
+
+/** The most copies of one checklist a print takes. */
+export const COPIES_MAX = 999;
+
+/** Does a checklist of this name print once per unit of the job? */
+export const perUnitByName = (name) => PER_UNIT_RE.test(String(name ?? ''));
+
+/** A job's units: its quantity, one at least. */
+export const unitsOf = (qty) => Math.max(1, Math.floor(Number(qty)) || 1);
+
+/** Does a document print in copies? A checklist printed from its PDF does. */
+export const hasCopies = (d) => d?.kind === 'checklist' && printsAsPdf(d);
+
+/** A number of copies as typed: a whole number from 1, else null. */
+export function copiesCount(typed) {
+  const s = String(typed ?? '').trim();
+  const n = /^\d+$/.test(s) ? Number(s) : 0;
+  return n >= 1 && n <= COPIES_MAX ? n : null;
+}
+
+/**
+ * How many copies of a checklist a job starts with: the number the package
+ * keeps for it, else one per unit for a part or Riv checklist, else one.
+ * @param {{name: string, path: string}} d
+ * @param {number} qty  the job's quantity
+ * @param {Array<{path: string, unit?: boolean, n?: number}>} saved  the package's `copies`
+ */
+export function copiesFor(d, qty, saved) {
+  const s = (saved ?? []).find((x) => x.path === d.path);
+  if (s) return s.unit ? unitsOf(qty) : (copiesCount(s.n) ?? 1);
+  return perUnitByName(d.name) ? unitsOf(qty) : 1;
+}
+
+/**
+ * The copies a package keeps, from the checklists as they stand. A number
+ * changed on a ticked checklist is kept one per unit where it is the job's
+ * quantity, else as it is; one left as it started keeps what was kept for
+ * it; one the rule gives anyway is not kept.
+ * @param {Array<{path: string, name: string, checked: boolean, copies: string|number, defaultCopies: number}>} docs
+ * @param {number} qty
+ * @param {Array<{path: string, unit?: boolean, n?: number}>} saved  what the package keeps now
+ */
+export function copiesFrom(docs, qty, saved) {
+  const units = unitsOf(qty);
+  const out = [];
+  for (const d of (docs ?? []).filter(hasCopies)) {
+    const n = copiesCount(d.copies);
+    const was = (saved ?? []).find((s) => s.path === d.path);
+    const now = !d.checked || n === null || n === d.defaultCopies ? was
+      : units > 1 && n === units ? { path: d.path, unit: true } : { path: d.path, n };
+    if (!now || (perUnitByName(d.name) ? now.unit : !now.unit && now.n === 1)) continue;
+    out.push(now.unit ? { path: d.path, unit: true } : { path: d.path, n: now.n });
+  }
+  return out;
+}
