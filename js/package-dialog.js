@@ -1842,7 +1842,7 @@ function drawFab() {
       const qty = fabInput('fabrow:new:qty', '', 'Qty', { max: QTY_MAX });
       for (const n of [item, qty]) {
         n.disabled = off;
-        n.addEventListener('keydown', (e) => { if (e.key === 'Enter') addFabRow(item, qty); });
+        n.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addFabRow(item, qty); } });
       }
       const add = mini('Add row', 'fabrow:add', () => addFabRow(item, qty));
       add.disabled = off;
@@ -1874,8 +1874,8 @@ function drawFab() {
           mm.setAttribute('aria-label', 'Pin length in mm');
           const qty = fabInput(`fab:${p.id}:qty`, p.qty, 'Qty', { mode: 'numeric', put: (v) => { p.qty = v; } });
           qty.setAttribute('aria-label', 'Pin quantity');
-          mm.addEventListener('keydown', (e) => { if (e.key === 'Enter') saveFab(); });
-          qty.addEventListener('keydown', (e) => { if (e.key === 'Enter') saveFab(); });
+          mm.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); saveFab(); } });
+          qty.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); saveFab(); } });
           const rm = mini('Remove', `fab:${p.id}:remove`, () => {
             f.pins = f.pins.filter((x) => x !== p);
             f.v++;
@@ -2090,7 +2090,7 @@ function pendingItem(p) {
       p.name = p.nameInput.value;
       p.group = p.groupInput.value;
     });
-    i.addEventListener('keydown', (e) => { if (e.key === 'Enter') addItem(p); });
+    i.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addItem(p); } });
   }
   p.add = mini('Add to library', `new:${p.id}:add`, () => addItem(p));
   const btns = el('span', 'pkg-btns');

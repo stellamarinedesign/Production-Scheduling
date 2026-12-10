@@ -34,6 +34,7 @@ import {
   buildIndex, search, browse, familyCounts, hasBin, effective,
   createOverride, reconcile, resolveReview, overrideKey, isActive, clean, tidyValue,
   fixList, fixListCsv, ageInDays, STALE_DAYS, FAMILIES, META_FIELDS, OVERRIDE_FIELDS, FIELD_NAME, STATUS_NAME, metaLine,
+  CATEGORIES, CATEGORY_NAME, categoryIn, categoryOf, whyOf,
   draftingSheets, workbookName, localDate, withdrawOverride,
   parseMaterialsCsv, buildMaterialsIndex, materialGroups, browseMaterials,
   copyApart, partFileName, copyFailure, COPY_FAILED,
@@ -1163,7 +1164,7 @@ function partCard(e, key) {
       const note = el('div', 'part-note');
       note.append(el('b', null, `${label} corrected here. `));
       note.append(document.createTextNode(`ERP currently says "${ov.observed ?? (ov.baseline || '—')}". `));
-      note.append(el('span', 'dim', `${ov.reason} — ${who === ov.createdBy ? 'you' : (ov.createdBy ?? 'someone')}, ${fmtDate(ov.createdAt)}`
+      note.append(el('span', 'dim', `${whyOf(ov)} — ${who === ov.createdBy ? 'you' : (ov.createdBy ?? 'someone')}, ${fmtDate(ov.createdAt)}`
         + `${ov.importsPending ? ` · unfixed through ${count(ov.importsPending, 'export')}` : ''}`
         + `${ov.status === 'review' ? ' · awaiting a decision' : ''}`));
       if (Auth.canEditParts) {
@@ -1277,9 +1278,11 @@ async function putCorrection(key, o, what, said) {
 // ---------------------------------------------------------------------------
 // correct
 // ---------------------------------------------------------------------------
-// { part, field, from, value, reasonFrom, reasonTyped, leaving }: the part, the
-// field shown, and by field what "Should be" and the reason began as, and what
-// "Should be" holds now.
+// { part, field, from, value, reasonFrom, reasonTyped, pickFrom, picked,
+// pickedHere, leaving }: the part, the field shown, and by field what "Should
+// be", the reason and the category chosen began as; what "Should be" holds
+// now, and the category chosen now. With none chosen, the category is what the
+// reason names.
 let correcting = null;
 
 function wireCorrect() {
@@ -1291,10 +1294,63 @@ function wireCorrect() {
   // text in a field and letting go outside the box used to close this. Escape
   // comes the same way.
   closeOnBackdrop($('correctOverlay'), leaveCorrect);
-  $('coReason').addEventListener('input', () => { if (correcting) correcting.reasonTyped = true; });
-  $('coValue').addEventListener('keydown', (e) => { if (e.key === 'Enter') saveCorrect(); });
-  $('coReason').addEventListener('keydown', (e) => { if (e.key === 'Enter') saveCorrect(); });
+  $('coReason').addEventListener('input', () => {
+    if (!correcting) return;
+    correcting.reasonTyped = true;
+    showCategory();
+  });
+  // Enter saves, and that is all it does. Its default is taken from it: the
+  // dialog closed on the key going down and gave the focus back to the button
+  // that opened it, and the same Enter pressed that and opened it again.
+  const enterSaves = (e) => {
+    if (e.key !== 'Enter' || e.isComposing) return;
+    e.preventDefault();
+    saveCorrect();
+  };
+  $('coValue').addEventListener('keydown', enterSaves);
+  $('coReason').addEventListener('keydown', enterSaves);
+  $('coCategories').replaceChildren(...CATEGORIES.map((category) => {
+    const b = el('button', 'pill', CATEGORY_NAME[category]);
+    b.type = 'button';
+    b.dataset.category = category;
+    b.addEventListener('click', () => pickCategory(category));
+    return b;
+  }));
 }
+
+/**
+ * A category chosen. What is typed in the reason stays, as more about it; the
+ * cursor goes back there, so Enter saves.
+ */
+function pickCategory(category) {
+  const c = correcting;
+  if (!c) return;
+  c.picked = category;
+  c.pickedHere = true;
+  const box = $('coReason');
+  accept(box);
+  showCategory();
+  box.focus();
+  box.setSelectionRange(box.value.length, box.value.length);
+}
+
+/** The category chosen, or with none, the one the reason names, on its pill. */
+function showCategory() {
+  const c = correcting;
+  const text = $('coReason').value;
+  const now = c?.picked ?? (text.trim() ? categoryIn(text) : null);
+  for (const b of $('coCategories').children) pillOn(b, b.dataset.category === now);
+}
+
+/**
+ * The category a correction was saved with, as chosen apart from its reason;
+ * null when the reason names it, so it goes on following the reason.
+ */
+const chosenFor = (o) => {
+  if (!o?.category) return null;
+  const r = clean(o.reason ?? '');
+  return !r || categoryIn(r) !== o.category ? o.category : null;
+};
 
 /** The correction a part's field has now, if it is live. */
 function liveCorrection(partId, field) {
@@ -1306,7 +1362,10 @@ function openCorrect(part, field) {
   const live = Object.fromEntries(OVERRIDE_FIELDS.map((f) => [f, liveCorrection(part.id, f)]));
   const each = (fn) => Object.fromEntries(OVERRIDE_FIELDS.map((f) => [f, fn(f)]));
   const from = each((f) => live[f]?.value ?? part[f] ?? '');
-  correcting = { part, field: null, from, value: { ...from }, reasonFrom: each((f) => live[f]?.reason ?? ''), reasonTyped: false };
+  correcting = {
+    part, field: null, from, value: { ...from }, reasonFrom: each((f) => live[f]?.reason ?? ''), reasonTyped: false,
+    pickFrom: each((f) => chosenFor(live[f])), picked: null, pickedHere: false,
+  };
   $('coTitle').textContent = `Correct ${part.id}`;
   $('coLede').textContent = 'The app shows your value from now on. The ERP is not changed — this goes on the list for the person who can.';
   $('coErr').textContent = '';
@@ -1336,8 +1395,10 @@ function setCorrectField(field) {
   $('coCurrent').textContent = field === 'bin' && !hasBin(cur) ? `${cur || '(blank)'} — not a bin location` : (cur || '(blank)');
   $('coValue').value = c.value[field];
   if (!c.reasonTyped) $('coReason').value = c.reasonFrom[field];
+  if (!c.pickedHere) c.picked = c.pickFrom[field];
   accept($('coValue'));
   accept($('coReason'));
+  showCategory();
   // A correction that exists can be taken back from here as well. Built
   // fresh each time so a half-pressed "Confirm removal" never carries over.
   const slot = $('coRemoveSlot');
@@ -1395,7 +1456,8 @@ function correctTyped() {
   if (!c) return false;
   c.value[c.field] = $('coValue').value;
   return OVERRIDE_FIELDS.some((f) => c.value[f] !== c.from[f])
-    || (c.reasonTyped && $('coReason').value !== c.reasonFrom[c.field]);
+    || (c.reasonTyped && $('coReason').value !== c.reasonFrom[c.field])
+    || (c.pickedHere && c.picked !== c.pickFrom[c.field]);
 }
 
 /** Escape, or a click outside: closed, unless that would lose what has been typed. */
@@ -1427,7 +1489,7 @@ function saveCorrect() {
   let o;
   try {
     o = createOverride({
-      partId: part.id, field, value: $('coValue').value, reason: $('coReason').value, by: who, part, existing,
+      partId: part.id, field, value: $('coValue').value, reason: $('coReason').value, category: c.picked, by: who, part, existing,
     });
   } catch (e) {
     const box = { value: $('coValue'), reason: $('coReason') }[e.on];
@@ -1436,7 +1498,7 @@ function saveCorrect() {
   }
   // Re-correcting keeps the original creation and count; only the answer moves.
   const data = existing
-    ? { ...existing, value: o.value, reason: o.reason, baseline: o.baseline, status: 'pending',
+    ? { ...existing, value: o.value, reason: o.reason, category: o.category, baseline: o.baseline, status: 'pending',
         reviewReason: null, observed: null, updatedAt: o.updatedAt }
     : o;
   // What was typed under the other field has not been saved, so it stays up.
@@ -1453,11 +1515,18 @@ function saveCorrect() {
 // ---------------------------------------------------------------------------
 // corrections tab: the review queue and the fix list
 // ---------------------------------------------------------------------------
+// The category the corrections tab shows, or null for all of them.
+let fixCategory = null;
+const inCategory = (o) => !fixCategory || categoryOf(o) === fixCategory;
+/** The corrections as the tab shows them, for Copy list and Download CSV. */
+const fixShown = () => fixList(overrides, partsById).filter(inCategory);
+
 function wireFix() {
+  fadeEnd($('fixCategories'));
   $('copyFix').addEventListener('click', async () => {
-    const list = fixList(overrides, partsById);
+    const list = fixShown();
     const text = list.map((o) => `${o.partId}  ${FIELD_NAME[o.field]}\n`
-      + `  ERP says:  ${o.current ?? o.baseline}\n  Should be: ${o.value}\n  Why: ${o.reason}`).join('\n\n');
+      + `  ERP says:  ${o.current ?? o.baseline}\n  Should be: ${o.value}\n  Why: ${whyOf(o)}`).join('\n\n');
     try {
       await navigator.clipboard.writeText(text);
       flash($('copyFix'), 'Copy list', '\u2713 Copied', 'ok');
@@ -1467,11 +1536,11 @@ function wireFix() {
     }
   });
   $('csvFix').addEventListener('click', () => {
-    const list = fixList(overrides, partsById);
+    const list = fixShown();
     const blob = new Blob([fixListCsv(list)], { type: 'text/csv' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `part-corrections-${localDate()}.csv`;
+    a.download = `part-corrections-${fixCategory ? `${fixCategory}-` : ''}${localDate()}.csv`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   });
@@ -1509,12 +1578,40 @@ const descOf = (partId) => {
 const madeBy = (o) => `${(o.createdBy ?? null) === who ? 'you' : o.createdBy ? whoShort(o.createdBy) : 'someone'}, ${fmtDate(o.createdAt)}`;
 const survived = (o) => (o.importsPending ? `Still unfixed after ${count(o.importsPending, 'export')}` : '');
 
+/**
+ * The category pills over the corrections: All, and each category there is
+ * one in, with how many. The lists, Copy list and Download CSV follow the
+ * one chosen; one with nothing left in it goes back to All.
+ */
+function renderCategories(items) {
+  const counts = {};
+  for (const o of items) {
+    const c = categoryOf(o);
+    counts[c] = (counts[c] ?? 0) + 1;
+  }
+  if (fixCategory && !counts[fixCategory]) fixCategory = null;
+  const host = $('fixCategories');
+  host.hidden = !items.length;
+  const pill = (c) => ({
+    label: c ? CATEGORY_NAME[c] : 'All', n: c ? counts[c] : items.length,
+    on: () => fixCategory === c,
+    press: () => { fixCategory = fixCategory === c ? null : c; renderFix(); },
+  });
+  pillStrip(host, [null, ...CATEGORIES.filter((c) => counts[c])].map(pill));
+}
+
 function renderFix() {
   if (!Auth.canEditParts) return;
-  const list = fixList(overrides, partsById);
+  const all = fixList(overrides, partsById);
+  sideLabel($('ptFixBtn'), 'Corrections', all.length);
+  // Not saved, and so on no list of its own: said here, where it would be.
+  const shown = new Set(all.map((o) => overrideKey(o.partId, o.field)));
+  const lostAll = [...unsaved].filter(([key]) => !shown.has(key) && faultOf(faultKey(key))).map(([, o]) => o);
+  renderCategories([...all, ...lostAll]);
+  const list = all.filter(inCategory);
+  const lost = lostAll.filter(inCategory);
   const review = list.filter((o) => o.status === 'review');
   const pending = list.filter((o) => o.status === 'pending');
-  sideLabel($('ptFixBtn'), 'Corrections', list.length);
 
   // --- review queue ---
   const rq = $('reviewQueue');
@@ -1539,7 +1636,7 @@ function renderFix() {
       const vals = el('div', 'fix-vals');
       vals.append(el('span', null, `Correction: "${o.value}"  ·  was: "${o.baseline}"`), copyMini('Copy value', o.value, `fix:${key}:value`));
       row.append(vals);
-      row.append(el('div', 'fix-reason dim', [o.reason, madeBy(o), survived(o)].filter(Boolean).join(' — ')));
+      row.append(el('div', 'fix-reason dim', [whyOf(o), madeBy(o), survived(o)].filter(Boolean).join(' — ')));
       const acts = el('div', 'fix-acts');
       const keep = el('button', 'mini', 'Keep correction');
       keep.dataset.focus = `fix:${key}:keep`;
@@ -1565,9 +1662,6 @@ function renderFix() {
   const fl = $('fixList');
   fl.textContent = '';
   fl.append(el('h3', null, pending.length ? `Corrections for the ERP (${pending.length})` : 'Nothing waiting on the ERP'));
-  // Not saved, and so on no list of its own: said here, where it would be.
-  const shown = new Set(list.map((o) => overrideKey(o.partId, o.field)));
-  const lost = [...unsaved].filter(([key]) => !shown.has(key) && faultOf(faultKey(key)));
   if (!pending.length && !review.length && !lost.length) {
     fl.append(el('div', 'flag-note', 'Open a part and use Correct to add one. It appears here until an export shows the ERP agrees.'));
     return;
@@ -1576,7 +1670,7 @@ function renderFix() {
   const head = el('div', 'fix-row fix-head');
   for (const h of ['Code', 'Field', 'ERP says', 'Should be', 'Why', 'Since', '']) head.append(el('span', null, h));
   table.append(head);
-  for (const o of [...pending, ...lost.map(([, x]) => x)]) table.append(fixRow(o, shown.has(overrideKey(o.partId, o.field))));
+  for (const o of [...pending, ...lost]) table.append(fixRow(o, shown.has(overrideKey(o.partId, o.field))));
   fl.append(table);
 }
 
@@ -1597,7 +1691,7 @@ function fixRow(o, saved) {
   const should = el('span', 'fx-should');
   should.append(el('span', 'strong', o.value), copyMini('Copy value', o.value, `fix:${key}:value`));
   row.append(should);
-  row.append(el('span', 'dim', o.reason));
+  row.append(el('span', 'dim', whyOf(o)));
   row.append(el('span', 'dim', madeBy(o)));
   // Made by mistake, or no longer wanted: off the list without waiting for
   // an export to agree with it.
@@ -1651,14 +1745,17 @@ async function reviewFixFile(file) {
   for (const o of list) {
     const part = partsById.get(o.partId);
     if (!part) { outcomes.unknown.push(o.partId); continue; }
-    if (!OVERRIDE_FIELDS.includes(o.field) || !clean(o.value) || !clean(o.reason)) { outcomes.bad.push(o.partId); continue; }
+    if (!OVERRIDE_FIELDS.includes(o.field) || !clean(o.value) || (!clean(o.reason ?? '') && !CATEGORIES.includes(o.category))) {
+      outcomes.bad.push(o.partId);
+      continue;
+    }
     const N = tidyValue(o.field, part[o.field]);
     const key = overrideKey(o.partId, o.field);
     const value = tidyValue(o.field, o.value);
     const baseline = o.baseline == null ? N : tidyValue(o.field, o.baseline);
     const base = {
       partId: o.partId, field: o.field, value, baseline,
-      reason: clean(o.reason), createdBy: who, createdAt: new Date().toISOString(),
+      reason: clean(o.reason ?? ''), category: categoryOf(o), createdBy: who, createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(), importsPending: 0, resolution: null,
       lastCheckedExportDate: record?.exportDate ?? null, resolvedAt: null, resolvedBy: null,
       source: o.source ?? file.name,
