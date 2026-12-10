@@ -2750,7 +2750,8 @@ body.role-engineer .not-engineer { display: none !important; }
   align-items: baseline;
 }
 .fix-table > .fix-row:last-child { border-bottom: 0; }
-.fix-rm { justify-self: end; }
+/* Edit over Remove at the row's end; side by side on a phone. */
+.fix-rm { justify-self: end; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 /* Remove, beside the note it removes, and at the far end of the dialog's
    buttons so it is never under the thumb that is reaching for Save. */
 .part-note .mini { margin-left: 10px; }
@@ -2859,7 +2860,7 @@ button.more-sentinel {
   .fix-row > :is(.fx-code, .fx-code + span, .fx-desc) { order: -1; }
   .fix-row > .fx-desc { grid-column: 1 / -1; }
   .fix-row > .fx-live { grid-column: auto; }
-  .fix-row > .fix-rm { order: 1; }
+  .fix-row > .fix-rm { order: 1; flex-direction: row; }
   .fix-row > .fault { order: 2; }
 }
 
