@@ -2976,7 +2976,7 @@ function wireNewCode() {
   for (const b of document.querySelectorAll('#newCodeOverlay [data-mode]')) {
     b.addEventListener('click', () => chooseNewCode(b.dataset.mode));
   }
-  $('ncCustom').addEventListener('keydown', (e) => { if (e.key === 'Enter') chooseNewCode('custom'); });
+  $('ncCustom').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); chooseNewCode('custom'); } });
   $('ncSkip').addEventListener('click', () => { ncIndex += 1; showNewCode(); });
   $('ncSkipRest').addEventListener('click', () => endCodeRun({ chain: false }));
   $('ncCancelRun').addEventListener('click', cancelCodeRun);
@@ -3560,7 +3560,7 @@ function wireCustomName() {
   for (const b of document.querySelectorAll('#customNameOverlay [data-mode]')) {
     b.addEventListener('click', () => chooseCustomName(b.dataset.mode));
   }
-  $('cnCustom').addEventListener('keydown', (e) => { if (e.key === 'Enter') chooseCustomName('custom'); });
+  $('cnCustom').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); chooseCustomName('custom'); } });
   $('cnSkip').addEventListener('click', () => { cnIndex += 1; showCustomName(); });
   $('cnSkipRest').addEventListener('click', endNameRun);
   $('cnCancelRun').addEventListener('click', cancelNameRun);
@@ -3667,7 +3667,7 @@ function wireOverlays() {
   $('lblScopeCancel').addEventListener('click', closeLabel);
   $('lblCancel').addEventListener('click', closeLabel);
   $('lblSave').addEventListener('click', saveLabel);
-  $('lblInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') saveLabel(); });
+  $('lblInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); saveLabel(); } });
   $('lblReset').addEventListener('click', () => {
     const scope = $('lblForm').dataset.scope;
     const job = editing;
@@ -3693,14 +3693,14 @@ function wireOverlays() {
     flushDeferredRebuild();
   });
   $('hideSave').addEventListener('click', saveHide);
-  $('hideReason').addEventListener('keydown', (e) => { if (e.key === 'Enter') saveHide(); });
+  $('hideReason').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); saveHide(); } });
   $('hullCancel').addEventListener('click', () => {
     $('hullOverlay').classList.remove('show');
     flushDeferredRebuild();
   });
   $('hullSave').addEventListener('click', () => saveHull($('hullInput').value));
   $('hullClear').addEventListener('click', () => saveHull(''));
-  $('hullInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') saveHull($('hullInput').value); });
+  $('hullInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); saveHull($('hullInput').value); } });
 
   // Pressed AND released on the backdrop, or Escape - see dialog.js.
   // Highlighting the text in a field and letting go outside the box used to

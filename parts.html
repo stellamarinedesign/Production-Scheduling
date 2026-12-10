@@ -397,6 +397,7 @@
         <input type="file" id="fixFile" accept=".json,application/json" hidden>
       </div>
       <div id="fixLoad" class="import-review" hidden></div>
+      <div class="pills" id="fixCategories" role="group" aria-label="Category" hidden></div>
       <div id="reviewQueue"></div>
       <div id="fixList"></div>
     </section>
@@ -454,6 +455,7 @@
       <div class="form-row">
         <label for="coReason">Why <span class="hint">(the person fixing the ERP reads this)</span></label>
         <input type="text" id="coReason" autocomplete="off" placeholder="e.g. measured the bar, it is 101.6 not 104">
+        <div class="pills" id="coCategories" role="group" aria-label="Category"></div>
       </div>
       <div class="form-err" id="coErr"></div>
       <div class="actions">

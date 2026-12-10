@@ -259,6 +259,42 @@ export const FIELD_NAME = { desc: 'Description', bin: 'Bin' };
 export const STATUS_NAME = { pending: 'Pending', review: 'Awaiting a decision' };
 
 /**
+ * The categories a correction is sorted by (Pete, 11 Dec 2026). One is chosen
+ * with the correction, and with one chosen the reason is optional. A reason
+ * typed with none chosen is in the category it names, the first one named
+ * ("Spelling and consistency" is Spelling), or Other; so are the corrections
+ * made before there were categories, which have none stored.
+ */
+export const CATEGORIES = ['consistency', 'spelling', 'capitals', 'other'];
+export const CATEGORY_NAME = { consistency: 'Consistency', spelling: 'Spelling', capitals: 'Capitals', other: 'Other' };
+const CATEGORY_WORDS = { consistency: /consisten/i, spelling: /spel/i, capitals: /\bcap(?:s\b|ital)/i };
+
+/** The category a reason's words name: the first named, or Other. */
+export function categoryIn(reason) {
+  let found = 'other';
+  let at = Infinity;
+  for (const [c, words] of Object.entries(CATEGORY_WORDS)) {
+    const m = words.exec(reason ?? '');
+    if (m && m.index < at) { found = c; at = m.index; }
+  }
+  return found;
+}
+
+/** The category a correction is in: the one stored with it, or what its reason names. */
+export const categoryOf = (o) => (CATEGORIES.includes(o?.category) ? o.category : categoryIn(o?.reason));
+
+/**
+ * Why, as anybody reads it: the reason, with the category before it when the
+ * reason does not already say it; the category alone when nothing was typed.
+ */
+export function whyOf(o) {
+  const c = categoryOf(o);
+  const r = clean(o?.reason ?? '');
+  if (!r) return CATEGORY_NAME[c];
+  return categoryIn(r) === c ? r : `${CATEGORY_NAME[c]}: ${r}`;
+}
+
+/**
  * What a part shows, once corrections are applied.
  * @returns {{desc, bin, descOv, binOv}} the override objects where active
  */
@@ -280,24 +316,27 @@ const refusal = (words, on = null) => Object.assign(new Error(words), { words, o
  * Make a correction. Throws with a plain reason rather than making a bad one;
  * the error's `on` says which of the two things typed is refused.
  *
- * @param {{partId, field, value, reason, by, part, existing}} args
+ * @param {{partId, field, value, reason, category, by, part, existing}} args
  *   `part` is the current ERP record — the baseline is what the ERP says NOW,
  *   which is what makes reconciliation possible later.
  *   `existing` is the live correction being changed, if there is one: saving
  *   it again as it was is refused too.
  */
-export function createOverride({ partId, field, value, reason, by, part, existing = null, now = new Date() }) {
+export function createOverride({ partId, field, value, reason, category = null, by, part, existing = null, now = new Date() }) {
   if (!OVERRIDE_FIELDS.includes(field)) throw new Error(`Unknown field '${field}'.`);
   if (!part) throw refusal('That code is not in the current export.');
   const v = tidyValue(field, value);
   const baseline = tidyValue(field, part[field]);
+  const why = clean(reason ?? '');
+  const cat = CATEGORIES.includes(category) ? category : why ? categoryIn(why) : null;
   if (v === baseline) throw refusal('The ERP already says exactly that.', 'value');
-  if (isActive(existing) && v === tidyValue(field, existing.value) && clean(reason) === clean(existing.reason)) {
+  if (isActive(existing) && v === tidyValue(field, existing.value) && why === clean(existing.reason ?? '')
+    && cat === categoryOf(existing)) {
     throw refusal('The correction already says exactly that.', 'value');
   }
-  if (!clean(reason)) throw refusal('A reason is required — it is what the person fixing the ERP will read.', 'reason');
+  if (!cat) throw refusal('A category or a reason is required — it is what the person fixing the ERP will read.', 'reason');
   return {
-    partId, field, value: v, baseline, reason: clean(reason),
+    partId, field, value: v, baseline, reason: why, category: cat,
     status: 'pending', reviewReason: null, resolution: null,
     createdBy: by ?? null, createdAt: now.toISOString(), updatedAt: now.toISOString(),
     importsPending: 0, lastCheckedExportDate: null, resolvedAt: null, resolvedBy: null,
@@ -878,10 +917,10 @@ export function fixList(overrides, partsById) {
 /** The fix list as CSV, for the person who works from a spreadsheet. */
 export function fixListCsv(list) {
   const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const head = ['Code', 'Field', 'ERP currently says', 'Should be', 'Reason', 'Status', 'Since', 'Exports survived'];
+  const head = ['Code', 'Field', 'ERP currently says', 'Should be', 'Reason', 'Category', 'Status', 'Since', 'Exports survived'];
   const rows = list.map((o) => [o.partId, FIELD_NAME[o.field] ?? o.field,
-    o.current ?? o.baseline, o.value, o.reason, STATUS_NAME[o.status] ?? o.status, dayOf(o.createdAt),
-    o.importsPending ?? 0]);
+    o.current ?? o.baseline, o.value, o.reason, CATEGORY_NAME[categoryOf(o)], STATUS_NAME[o.status] ?? o.status,
+    dayOf(o.createdAt), o.importsPending ?? 0]);
   return [head, ...rows].map((r) => r.map(esc).join(',')).join('\r\n');
 }
 
@@ -936,7 +975,7 @@ export function draftingSheets(parts, overrides = {}, { exportDate = null, now =
     for (const [ov, label] of [[eff.descOv, 'Description'], [eff.binOv, 'Bin']]) {
       if (!ov) continue;
       notes.push(`${label} corrected here${ov.status === 'review' ? ' (awaiting a decision)' : ''} — `
-        + `ERP says "${ov.observed ?? ov.baseline ?? ''}". ${ov.reason}`);
+        + `ERP says "${ov.observed ?? ov.baseline ?? ''}". ${whyOf(ov)}`);
     }
     return [p.id, eff.desc, p.type ?? '', p.unit ?? '', eff.bin, p.source ?? '', notes.join(' | ')];
   };
