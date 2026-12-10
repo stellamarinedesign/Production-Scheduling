@@ -12,6 +12,7 @@ import { Auth, ROLE, setManagers, setEngineers, setMasters, setTesters, tidyEmai
 import { standing } from './access.js';
 import { signInForm, focusSignIn, readAccess, notListed, watchRole, hubDownCard } from './sign-in.js';
 import { VERSION } from './version.js';
+import { watchForUpdates, takePlace, restorePlace } from './update-check.js';
 import { wireHelp } from './help.js';
 import { readStockExport } from './adapters/stock.js';
 import { downloadWorkbook } from './adapters/drafting-xlsx.js';
@@ -111,9 +112,14 @@ let savedFor = null;
 // ---------------------------------------------------------------------------
 // boot
 // ---------------------------------------------------------------------------
+// Where the page was, if it has just reloaded itself for a new build.
+const comeBack = takePlace();
+
 (async function boot() {
   $('pageVersion').textContent = `v${VERSION}`;
   watchDialogs();
+  // A new build is taken when the page is quiet (update-check.js).
+  watchForUpdates({ running: VERSION, unsaved: () => Store.link().unsent });
 
   // THE DEVICE FIRST: the list this device last loaded, drawn while sign-in
   // is restored. Then the same shape as the codes page: the store comes up
@@ -333,6 +339,8 @@ function enter() {
   $('partsTabs').hidden = false;
   const last = recallView();
   showTab(last);
+  // The searches and the scroll, back after a reload for a new build.
+  restorePlace(comeBack);
   // Corrections and Import are held until the list is confirmed; see openWaitingTab.
   if (tab !== last) waitingTab = last;
 }
