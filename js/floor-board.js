@@ -57,12 +57,12 @@ const dayOf = (stamp) => {
 };
 
 /**
- * Finished work, as History has it. A completion somebody made counts. One the
- * ERP made counts when the ERP says it was completed or closed: a cancelled
- * order was not done, and one that only vanished from the export may not have
- * been.
+ * Finished work, for the hub's count. A completion somebody made counts, and so
+ * does one the ERP made, including an order that only dropped off the export
+ * (Pete, 10 Dec 2026: count those for now; it may be revisited). An order the
+ * ERP says was cancelled was not done.
  */
-const finished = (j) => j.completed_by !== ERP_CLOSER || j.closed_status === 'Completed' || j.closed_status === 'Closed';
+const finished = (j) => j.completed_by !== ERP_CLOSER || !/^cancel/i.test(j.closed_status ?? '');
 
 /**
  * The production orders completed this week, today's week. Stock builds are
