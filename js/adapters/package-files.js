@@ -50,11 +50,7 @@ export const pdflib = () => umd(PDFLIB_URL, 'PDFLib', 'PDF merger');
 
 let pdfjsLoading = null;
 
-/**
- * pdf.js, an ES module, loaded on first use. Its worker is on another origin,
- * which a browser will not start as a worker; pdf.js then runs the same code
- * on the page instead, which for a few pages of checklist is quick.
- */
+/** pdf.js, an ES module, loaded on first use; its worker is beside it in vendor/. */
 export function pdfjs() {
   pdfjsLoading ??= import(PDFJS_URL)
     .then((m) => { m.GlobalWorkerOptions.workerSrc = PDFJS_WORKER_URL; return m; })
@@ -63,6 +59,96 @@ export function pdfjs() {
       throw notLoaded('PDF reader');
     });
   return pdfjsLoading;
+}
+
+// One pdf.js worker for the visit, started by the first PDF read and kept.
+// Left to itself pdf.js starts a worker for every document and fetches its
+// script again once the browser's copy is stale (ten minutes on the live
+// site): with the connection gone, every checklist then failed to stamp,
+// "Could not be read", while the drawings, which need no reading, printed.
+// The worker is started here and handed to pdf.js, not started by pdf.js:
+// one that pdf.js could not start makes it read every PDF on the page
+// itself from then on, through a script it remembers failing to load, so
+// nothing was read again until the page was refreshed. One that fails here
+// is only not kept, and the next read starts another.
+let visitWorker = null;
+
+/** How long the worker may take to start, or one PDF to read, before it is taken to be stuck. */
+const PDF_WITHIN_AT_FIRST = 60000;
+let PDF_WITHIN = PDF_WITHIN_AT_FIRST;
+
+/** Tests: a shorter limit; null puts the usual one back. */
+export const _pdfLimit = (ms) => { PDF_WITHIN = ms ?? PDF_WITHIN_AT_FIRST; };
+
+/** Tests: the worker kept for the visit, if one is, as `{ended}`; and ending it, as one stuck would be. */
+export const _pdfWorker = () => visitWorker;
+export const _endPdfWorker = () => { if (visitWorker) endWorker(visitWorker); };
+
+let workerUrl = PDFJS_WORKER_URL;
+
+/** Tests: the worker's script from elsewhere, as one that cannot be fetched; null puts it back. */
+export const _pdfWorkerFrom = (url) => { workerUrl = url ?? PDFJS_WORKER_URL; };
+
+/** The visit's worker, started on first use. One that could not start is not kept, and says the reader did not load. */
+function pdfWorker(reader) {
+  if (visitWorker && !visitWorker.ended) return visitWorker.ready;
+  const mine = { ended: false, port: null, worker: null, ready: null };
+  mine.ready = new Promise((resolve, reject) => {
+    const port = new Worker(workerUrl, { type: 'module', name: 'package' });
+    mine.port = port;
+    // pdf.js's worker says "ready" once its script has loaded; a script that cannot load is an error.
+    const heard = (e) => { if (e.data?.action === 'ready') done(null); };
+    const broke = (e) => done(new Error(e.message || `${workerUrl} did not load`));
+    const timer = setTimeout(() => done(new Error(`${workerUrl} did not answer`)), PDF_WITHIN);
+    function done(e) {
+      clearTimeout(timer);
+      port.removeEventListener('message', heard);
+      port.removeEventListener('error', broke);
+      if (e) reject(e); else resolve();
+    }
+    port.addEventListener('message', heard);
+    port.addEventListener('error', broke);
+  }).then(() => {
+    if (mine.ended) throw notLoaded('PDF reader');
+    mine.worker = new reader.PDFWorker({ name: 'package', port: mine.port });
+    return mine;
+  }, (e) => {
+    console.warn('[package] the PDF reader did not start', e);
+    endWorker(mine);
+    throw notLoaded('PDF reader');
+  });
+  visitWorker = mine;
+  return mine.ready;
+}
+
+/** A worker that failed or stuck is ended; the next read starts another. pdf.js does not end a worker it was handed. */
+function endWorker(mine) {
+  mine.ended = true;
+  if (visitWorker === mine) visitWorker = null;
+  try { mine.worker?.destroy(); } catch { /* already ended */ }
+  mine.port?.terminate();
+}
+
+/** `work` on the worker `mine` within the limit, else the worker is ended and it fails as late. */
+async function inTime(work, mine, what) {
+  let timer = null;
+  const late = new Promise((resolve, reject) => {
+    timer = setTimeout(() => {
+      endWorker(mine);
+      reject(new DOMException(`${what} did not finish`, 'TimeoutError'));
+    }, PDF_WITHIN);
+  });
+  try { return await Promise.race([work, late]); } finally { clearTimeout(timer); }
+}
+
+/** A document closed, unless its worker has been ended: then nothing would answer, and there is nothing left to close. */
+const closePdf = (src, mine) => (mine.ended ? Promise.resolve() : src.destroy());
+
+/** A PDF's bytes opened by pdf.js on the visit's worker, and that worker. pdf.js takes the buffer it is given, so it gets a copy. */
+async function openPdf(bytes) {
+  const reader = await pdfjs();
+  const mine = await pdfWorker(reader);
+  return { mine, task: reader.getDocument({ data: new Uint8Array(bytes).slice(), isEvalSupported: false, worker: mine.worker }) };
 }
 
 /** A stream's bytes as text, one character per byte, and back. */
@@ -158,10 +244,11 @@ const itemsOf = (text) => text.items.filter((t) => 'str' in t).map((t) => ({
 
 /** A PDF opened by pdf.js, for `use`, and closed again whatever happens. */
 async function readPdf(bytes, use) {
-  const reader = await pdfjs();
-  // pdf.js takes the buffer it is given, so it gets a copy.
-  const src = await reader.getDocument({ data: new Uint8Array(bytes).slice(), isEvalSupported: false }).promise;
-  try { return await use(src); } finally { await src.destroy(); }
+  const { mine, task } = await openPdf(bytes);
+  return inTime((async () => {
+    const src = await task.promise;
+    try { return await use(src); } finally { await closePdf(src, mine); }
+  })(), mine, 'Reading the PDF');
 }
 
 /**
@@ -219,10 +306,10 @@ const painting = () => new Promise((resolve) => {
  *   asked for while one is under way stops that one (it rejects, cancelled)
  */
 export async function openPage(bytes, pageIndex) {
-  const reader = await pdfjs();
-  const src = await reader.getDocument({ data: new Uint8Array(bytes).slice(), isEvalSupported: false }).promise;
+  const { mine, task } = await openPdf(bytes);
+  const src = await inTime(task.promise, mine, 'Opening the PDF');
   try {
-    const page = await src.getPage(pageIndex + 1);
+    const page = await inTime(src.getPage(pageIndex + 1), mine, 'Opening the page');
     const view = page.getViewport({ scale: 1 });
     let task = null;
     return {
@@ -244,11 +331,11 @@ export async function openPage(bytes, pageIndex) {
       async close() {
         task?.cancel();
         task = null;
-        await src.destroy();
+        await closePdf(src, mine);
       },
     };
   } catch (e) {
-    await src.destroy();
+    await closePdf(src, mine);
     throw e;
   }
 }
