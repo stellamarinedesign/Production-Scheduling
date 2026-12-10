@@ -312,6 +312,62 @@ export async function stampChecklistPdf(bytes, values) {
   return { bytes: await doc.save({ objectsPerTick: Infinity }), filled: plan?.lines.length ?? 0, widened };
 }
 
+/** What each page of a copy is numbered with: "Copy 2 of 5", the numbers bold as drafting's page numbers are. */
+export const copyWords = (k, n) => [['Copy ', false], [String(k), true], [' of ', false], [String(n), true]];
+
+/**
+ * Where: at the left of the line drafting's "Page 1 of 2" stands on at the
+ * right, as far in from the left edge as the page number ends from the right;
+ * in points from the foot and left of the page as it is seen, at `size`.
+ */
+export const COPY_AT = { left: 69, up: 38, size: 11 };
+
+/**
+ * A checklist in copies, one after another, every page of each numbered
+ * "Copy 2 of 5" at the foot. One copy is the checklist as it was.
+ * @param {ArrayBuffer|Uint8Array} bytes  the checklist, stamped
+ * @param {number} n  how many
+ * @returns {Promise<Uint8Array>}
+ */
+export async function copiesPdf(bytes, n) {
+  const count = Math.floor(Number(n));
+  if (!(count > 1)) return new Uint8Array(bytes);
+  const { PDFDocument, StandardFonts, ParseSpeeds, rgb, degrees } = await pdflib();
+  const src = await PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false, parseSpeed: ParseSpeeds.Fastest });
+  const out = await PDFDocument.create({ updateMetadata: false });
+  const fonts = [await out.embedFont(StandardFonts.Helvetica), await out.embedFont(StandardFonts.HelveticaBold)];
+  const ink = rgb(0, 0, 0);
+  for (let k = 1; k <= count; k++) {
+    // Each copy its own pages, so what is drawn on one is on no other.
+    for (const page of await out.copyPages(src, src.getPageIndices())) {
+      out.addPage(page);
+      numberCopy(page, copyWords(k, count), fonts, ink, degrees);
+    }
+  }
+  return out.save({ objectsPerTick: Infinity });
+}
+
+/** The copy's number on one page, the right way up however the page is turned. */
+function numberCopy(page, runs, fonts, ink, degrees) {
+  const { left, up, size } = COPY_AT;
+  const box = page.getCropBox();
+  const turn = ((page.getRotation().angle % 360) + 360) % 360;
+  const wideOf = ([s, bold]) => fonts[Number(bold)].widthOfTextAtSize(s, size);
+  // A point on the page as it is seen, back in the page's own terms.
+  const at = (sx, sy) => {
+    if (turn === 90) return [box.x + box.width - sy, box.y + sx];
+    if (turn === 180) return [box.x + box.width - sx, box.y + box.height - sy];
+    if (turn === 270) return [box.x + sy, box.y + box.height - sx];
+    return [box.x + sx, box.y + sy];
+  };
+  let sx = left;
+  for (const run of runs) {
+    const [x, y] = at(sx, up);
+    page.drawText(run[0], { x, y, size, font: fonts[Number(run[1])], color: ink, rotate: degrees(turn) });
+    sx += wideOf(run);
+  }
+}
+
 export const DOCX_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
 /**
