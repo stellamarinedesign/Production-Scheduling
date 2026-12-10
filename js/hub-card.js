@@ -35,10 +35,11 @@ const JOBS = [
   { label: 'Import', href: `${BOARD}?do=import`, panel: true },
   { label: 'Print board', href: `${BOARD}?do=print`, panel: true },
 ];
-// THE CHART, a tester's first while Pete tries it on the hub (4 Dec 2026):
-// the orders due each day of this week as bars, today marked. The hub draws
-// it (its js/chart.js); the card sends the numbers, from what it has read.
-const CHART_FOR = ['tester'];
+// THE CHART, on a manager's tile and a tester's (Pete's go, 10 Dec 2026, after
+// trying it on the hub): the orders due each day of this week as bars, today
+// marked. The hub draws it (its js/chart.js); the card sends the numbers, from
+// what it has read. The floor keeps its three lines.
+const CHART_FOR = ['manager', 'tester'];
 // Its meter goes where it goes, under it.
 const METER_TITLE = 'Completed this week';
 const DAY_MS = 86400000;
