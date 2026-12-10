@@ -1676,9 +1676,10 @@ function renderFix() {
 
 /**
  * A correction for the ERP: the code and its description, the field, what the
- * ERP says and what it should be, why, who and when, and Remove. The code and
- * the value are what get typed into the ERP, so each has its Copy. One that
- * did not save has no Remove: it is not there to remove.
+ * ERP says and what it should be, why, who and when, then Edit and Remove. The
+ * code and the value are what get typed into the ERP, so each has its Copy.
+ * One that did not save has neither: it is not there to change. Edit opens the
+ * dialog the part's own Correct opens, on this field.
  */
 function fixRow(o, saved) {
   const key = overrideKey(o.partId, o.field);
@@ -1697,6 +1698,15 @@ function fixRow(o, saved) {
   // an export to agree with it.
   const rm = el('span', 'fix-rm');
   if (saved) {
+    if (partsById.has(o.partId)) {
+      const edit = el('button', 'mini', 'Edit');
+      edit.dataset.focus = `fix:${key}:edit`;
+      edit.addEventListener('click', () => {
+        const part = partsById.get(o.partId);
+        if (part) openCorrect(part, o.field);
+      });
+      rm.append(edit);
+    }
     const b = armed('Remove correction', 'Confirm removal', () => withdraw(o.partId, o.field));
     b.dataset.focus = `fix:${key}:remove`;
     rm.append(b);
