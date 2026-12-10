@@ -21,6 +21,7 @@ import { Auth, ROLE, setManagers, setEngineers, setMasters, setTesters } from '.
 import { signInForm, focusSignIn, readAccess, watchRole, hubDownCard } from './sign-in.js';
 import { showTestMode, carryFlag, prefs } from './test-mode.js';
 import { VERSION } from './version.js';
+import { watchForUpdates, takePlace, restorePlace } from './update-check.js';
 import { fitCodesSheet, TYPE_STEPS } from './codes-print.js';
 import { davitsByBoat } from './davits.js';
 import { today } from './transform.js';
@@ -88,9 +89,14 @@ async function forget() {
   Store.clearCache();
 }
 
+// Where the page was, if it has just reloaded itself for a new build.
+const comeBack = takePlace();
+
 (async function boot() {
   $('pageVersion').textContent = `v${VERSION}`;
   watchDialogs();
+  // A new build is taken when the page is quiet (update-check.js).
+  watchForUpdates({ running: VERSION, unsaved: () => Store.link().unsent || davitEdits.waiting() > 0 });
   showMode();
   // Start-up, watched: a time limit on each step and the offline line. See boot.js.
   const watch = startup();
@@ -217,6 +223,7 @@ async function forget() {
   wireCodeCards('rows', 'davitRows');
   $('codesBar').hidden = false;
   $('codesSkeleton')?.remove();
+  restorePlace(comeBack);
   watch.done();
   keepWatch({
     what: 'Vessel codes',

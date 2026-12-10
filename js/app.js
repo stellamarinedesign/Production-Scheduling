@@ -16,6 +16,7 @@ import { savedCopyAllowed, hubNote } from './hub-bridge.js';
 import { jobFrom, importDone, dialogsClosed } from './hub-job.js';
 import { prefs, showTestMode, isNotAvailable, NOT_AVAILABLE, isTestMode, carryFlag } from './test-mode.js';
 import { VERSION } from './version.js';
+import { watchForUpdates, takePlace, restorePlace } from './update-check.js';
 import { wireHelp } from './help.js';
 import { davitsByBoat, mergeDavits } from './davits.js';
 import { itemFacts, mergeItemFacts } from './vessel-codes.js';
@@ -168,12 +169,22 @@ let releaseHold = null;
 // The account and role the saved copy was drawn for, or null when nothing was.
 let savedFor = null;
 
+// Where the page was, if it has just reloaded itself for a new build.
+let comeBack = takePlace();
+
 (async function boot() {
   wireAuth();
   watchDialogs();
   whenClosed(flushDeferredRebuild);
   whenClosed(dialogsClosed);
   showTestMode();
+  // A new build is taken when the page is quiet, the view and the opened
+  // orders noted to come back to (update-check.js).
+  watchForUpdates({
+    running: VERSION,
+    unsaved: () => Store.link().unsent,
+    place: () => ({ tab: state.tab ?? null, open: [...openRows] }),
+  });
 
   // THE DEVICE FIRST. The copy this device last loaded is drawn while sign-in
   // is restored, which is a round trip or two at best and a minute at worst.
@@ -428,7 +439,7 @@ async function start(st) {
   // Floor accounts read the last published board and render the printed sheet.
   // No upload, no controls, no edit affordances — that is the whole point of
   // the role, and the rules deny those writes regardless.
-  if (st.role === ROLE.FLOOR) { await startFloor(); booting(false); return; }
+  if (st.role === ROLE.FLOOR) { await startFloor(); booting(false); cameBack({ floor: true }); return; }
   if (st.role === ROLE.ENGINEER) {
     $('engineerHome').hidden = false;
     // Help is in the header for an engineer too, and did nothing here.
@@ -466,12 +477,31 @@ async function start(st) {
   // only way to see the app was to already have data in it.
   showImportPage(!state.rows);
   openAtJob();
+  cameBack();
   watch.done();
   keepWatch({ what: 'Board', onLink: (cb) => Store.onLink(cb) });
   boardConfirmed = true;
   saveBoardCopy();
   await settled;
   checkFloor();
+}
+
+/**
+ * Back where the page was before it reloaded itself for a new build: the view,
+ * the orders opened and the scroll; on a floor screen, the scroll. Once.
+ */
+function cameBack({ floor = false } = {}) {
+  const p = comeBack;
+  comeBack = null;
+  if (!p) return;
+  if (!floor) {
+    if (state.rows && !state.importPage && TABS.includes(p.tab) && p.tab !== state.tab) showTab(p.tab);
+    if (p.open?.length) {
+      for (const n of p.open) openRows.add(n);
+      rebuild();
+    }
+  }
+  restorePlace(p);
 }
 
 /**
