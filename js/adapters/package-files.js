@@ -316,10 +316,11 @@ export async function stampChecklistPdf(bytes, values) {
 export const copyWords = (k, n) => [['Copy ', false], [String(k), true], [' of ', false], [String(n), true]];
 
 /**
- * Where: across the middle of the line drafting's "Page 1 of 2" stands on,
- * `up` points from the foot of the page as it is seen, at `size`.
+ * Where: at the left of the line drafting's "Page 1 of 2" stands on at the
+ * right, as far in from the left edge as the page number ends from the right;
+ * in points from the foot and left of the page as it is seen, at `size`.
  */
-export const COPY_AT = { up: 38, size: 11 };
+export const COPY_AT = { left: 69, up: 38, size: 11 };
 
 /**
  * A checklist in copies, one after another, every page of each numbered
@@ -348,19 +349,18 @@ export async function copiesPdf(bytes, n) {
 
 /** The copy's number on one page, the right way up however the page is turned. */
 function numberCopy(page, runs, fonts, ink, degrees) {
-  const { up, size } = COPY_AT;
+  const { left, up, size } = COPY_AT;
   const box = page.getCropBox();
   const turn = ((page.getRotation().angle % 360) + 360) % 360;
   const wideOf = ([s, bold]) => fonts[Number(bold)].widthOfTextAtSize(s, size);
-  // The page as it is seen: across, and a point on it back in the page's own terms.
-  const across = turn % 180 ? box.height : box.width;
+  // A point on the page as it is seen, back in the page's own terms.
   const at = (sx, sy) => {
     if (turn === 90) return [box.x + box.width - sy, box.y + sx];
     if (turn === 180) return [box.x + box.width - sx, box.y + box.height - sy];
     if (turn === 270) return [box.x + sy, box.y + box.height - sx];
     return [box.x + sx, box.y + sy];
   };
-  let sx = across / 2 - runs.reduce((w, r) => w + wideOf(r), 0) / 2;
+  let sx = left;
   for (const run of runs) {
     const [x, y] = at(sx, up);
     page.drawText(run[0], { x, y, size, font: fonts[Number(run[1])], color: ink, rotate: degrees(turn) });
