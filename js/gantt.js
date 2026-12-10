@@ -9,7 +9,6 @@
 
 import { CATEGORY_ORDER } from './rules.js';
 import { toDateOnly, toISO, toAU, today as todayDate, jobTitle } from './transform.js';
-import { count } from './words.js';
 
 // How far across the chart, in per cent, a bar may end and still have room for
 // its dates on the right.
@@ -514,9 +513,9 @@ export function renderGantt(host, jobs, opts = {}) {
           // The dates sit outside the bar so a short job is still readable, on
           // whichever side has room: past the right edge they widened the page.
           const tag = el('div', 'g-dates', r.span);
-          if (r.leftPct + r.widthPct > DATES_FIT && r.leftPct > 100 - DATES_FIT) tag.style.right = `calc(${100 - r.leftPct}% + 8px)`;
+          if (r.leftPct + r.widthPct > DATES_FIT && r.leftPct > 100 - DATES_FIT) tag.style.right = `calc(${100 - r.leftPct}% + 4px)`;
           else if (r.leftPct + r.widthPct > DATES_FIT) tag.hidden = true;
-          else tag.style.left = `calc(${r.leftPct + r.widthPct}% + 8px)`;
+          else tag.style.left = `calc(${r.leftPct + r.widthPct}% + 4px)`;
           track.append(tag);
 
           row.append(track);
@@ -582,7 +581,10 @@ export function renderGantt(host, jobs, opts = {}) {
   const off = [...g.unscheduled, ...g.undatedRows.map((r) => ({ ...r, span: null }))];
   if (off.length) {
     const box = el('section', 'g-unscheduled');
-    box.append(el('h2', 'g-unsched-head', `${count(off.length, 'job is', 'jobs are')} not on the chart`));
+    // Headed as a category card is: the name, then its count.
+    const head = el('div', 'g-unsched-head');
+    head.append(el('h2', null, 'Not on the chart'), el('span', 'n', String(off.length)));
+    box.append(head);
     for (const r of off) {
       const row = el('div', 'g-unsched-row');
       row.append(el('span', 'g-prod', r.prod_no));

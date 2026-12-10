@@ -1776,8 +1776,10 @@ button.g-cat { cursor: pointer; }
   background-image: linear-gradient(to right, var(--wash-1) 0 1px, transparent 1px);
   background-size: calc(100% / var(--g-weeks)) 100%;
 }
+/* Today's line runs over the week lines and under the bars and their dates, so
+   it never crosses words: it shows in the gaps between bars. */
 .g-today {
-  position: absolute; top: 0; bottom: 0; z-index: 2; width: 2px; margin-left: -1px; pointer-events: none;
+  position: absolute; top: 0; bottom: 0; z-index: 1; width: 2px; margin-left: -1px; pointer-events: none;
   left: calc(var(--g-label) + (100% - var(--g-label)) * var(--at) / 100);
   background: var(--red);
 }
@@ -1785,9 +1787,13 @@ button.g-cat { cursor: pointer; }
 .g-body > .g-row:nth-child(1 of .g-row) { border-top: 0; }
 .g-body > .g-row:last-child > .g-label { border-bottom-left-radius: calc(var(--radius-lg) - 1px); }
 /* The row reads across under the pointer, names and bar together; the order
-   whose pane is open steps back to Band, as an opened board row does. */
-@media (hover: hover) { .g-body > .g-row:hover, .g-body > .g-row:hover > .g-label { background: var(--row-hover); } }
-.g-body > .g-row.is-picked, .g-body > .g-row.is-picked > .g-label { background: var(--bg); }
+   whose pane is open steps back to Band, as an opened board row does. The
+   row's colour is worn by its names, its dates and a stock bar, so today's
+   line stops cleanly at each of them. */
+.g-body > .g-row { --g-row-bg: var(--surface); }
+@media (hover: hover) { .g-body > .g-row:hover { --g-row-bg: var(--row-hover); background: var(--row-hover); } }
+.g-body > .g-row.is-picked { --g-row-bg: var(--bg); background: var(--bg); }
+.g-body > .g-row > .g-label { background: var(--g-row-bg); }
 
 /* Once bars can slide under the names, the names hold an edge each side. */
 .gantt.is-scrolled .g-body .g-label { box-shadow: inset 1px 0 0 var(--border), inset -1px 0 0 var(--border); }
@@ -1799,7 +1805,7 @@ button.g-cat { cursor: pointer; }
 .g-bar {
   position: absolute; top: 50%; height: var(--g-bar-h); margin-top: calc(var(--g-bar-h) / -2);
   background: var(--g-bar); border: 1px solid var(--g-bar); border-radius: 5px;
-  min-width: 4px; z-index: 1;
+  min-width: 4px; z-index: 2;
   display: flex; align-items: center; overflow: hidden; color: var(--g-bar-text);
 }
 .g-bar-text {
@@ -1817,7 +1823,7 @@ button.g-cat { cursor: pointer; }
 .g-bar.is-overdue .g-bar-text { color: var(--red-text); }
 .g-row.is-overdue .g-name { color: var(--red-text); }
 /* Stock has no committed date, so it does not read like a commitment: dashed. */
-.g-bar.is-stock { background: transparent; border-style: dashed; border-color: var(--text3); color: var(--text3); }
+.g-bar.is-stock { background: var(--g-row-bg, var(--surface)); border-style: dashed; border-color: var(--text3); color: var(--text3); }
 .g-bar.is-stock .g-bar-text { color: var(--text3); }
 .g-bar.is-stock.is-overdue { border-color: var(--red-text); color: var(--red-text); }
 .g-bar.is-stock.is-overdue .g-bar-text { color: var(--red-text); }
@@ -1847,7 +1853,8 @@ button.g-cat { cursor: pointer; }
 .g-bar.clip-end::after { content: "›"; margin-left: auto; }
 
 .g-dates {
-  position: absolute; top: 50%; transform: translateY(-50%); z-index: 1;
+  position: absolute; top: 50%; transform: translateY(-50%); z-index: 2;
+  padding: 2px 4px; border-radius: 3px; background: var(--g-row-bg, var(--surface));
   font-size: 12px; color: var(--text3); white-space: nowrap;
   font-variant-numeric: tabular-nums; pointer-events: none;
 }
@@ -1875,10 +1882,9 @@ button.g-cat { cursor: pointer; }
   margin-top: 16px; padding-bottom: 2px;
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg);
 }
-.g-unsched-head {
-  display: flex; align-items: center; min-height: 48px; padding: 0 14px;
-  font-family: var(--font-head); font-size: var(--fs-md); font-weight: 700; line-height: 1.3;
-}
+.g-unsched-head { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 14px; }
+.g-unsched-head h2 { font-family: var(--font-head); font-size: var(--fs-md); font-weight: 700; line-height: 1.3; }
+.g-unsched-head .n { font-size: var(--fs-sm); color: var(--text3); font-variant-numeric: tabular-nums; }
 .g-unsched-row {
   display: grid; grid-template-columns: 80px minmax(0, 1.6fr) minmax(0, 1fr) 160px; gap: 12px;
   align-items: center; min-height: 40px; padding: 6px 14px; border-top: 1px solid var(--border); font-size: 14px;
