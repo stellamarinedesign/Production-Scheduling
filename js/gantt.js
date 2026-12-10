@@ -1,11 +1,11 @@
 // gantt.js — start/end bars for the jobs on the board.
 //
-// First pass, deliberately plain: one bar per production order, grouped by
-// board category, positioned from `start_date` to `end_date`. Both fields are
-// populated on every row of the ERP export, so this needs no new data.
+// One bar per production order, grouped by board category, positioned from
+// `start_date` to `end_date`. Both fields are populated on every row of the
+// ERP export, so this needs no new data.
 //
 // The layout is a pure function so it can be tested without a DOM. Only
-// `renderGantt` touches elements.
+// `renderGantt` and the order's pane touch elements.
 
 import { CATEGORY_ORDER } from './rules.js';
 import { toDateOnly, toISO, toAU, today as todayDate, jobTitle } from './transform.js';
@@ -14,6 +14,11 @@ import { count } from './words.js';
 // How far across the chart, in per cent, a bar may end and still have room for
 // its dates on the right.
 const DATES_FIT = 80;
+
+// THE NARROWEST A DAY IS DRAWN. Below this the chart scrolls sideways rather
+// than squeeze: at three pixels a day every short job was the same smudge and
+// the bars could not be told apart (Pete, 10 Dec 2026). Six makes a week 42px.
+export const MIN_PX_PER_DAY = 6;
 
 const DAY = 86400000;
 const utc = (d) => Date.UTC(d.y, d.m - 1, d.d);
@@ -28,6 +33,17 @@ function weekStart(d) {
   const dow = new Date(utc(d)).getUTCDay();       // 0 = Sunday
   return addDays(d, -((dow + 6) % 7));
 }
+
+/**
+ * A day as the chart writes it: "16 Oct", with the year only when it is not
+ * this year's. The scale already says which month; the year on every row was
+ * noise.
+ */
+export const shortDay = (d, asOf) => `${d.d} ${MONTHS[d.m - 1]}${d.y === asOf.y ? '' : ` ${d.y}`}`;
+
+/** A span the same way: "16 Oct – 2 Nov", and a one-day job as its one day. */
+export const shortSpan = (s, e, asOf) =>
+  (utc(s) === utc(e) ? shortDay(s, asOf) : `${shortDay(s, asOf)} – ${shortDay(e, asOf)}`);
 
 /**
  * Pack rows into lanes so a category can occupy fewer lines.
@@ -79,9 +95,10 @@ export function ganttLayout(jobs, { asOf = todayDate(), scaleFromAll = false } =
     .map((j) => ({ job: j, s: toDateOnly(j.start_date), e: toDateOnly(j.end_date ?? j.due_date) }))
     .filter((r) => r.s && r.e);
 
-  const undated = jobs.length - dated.length;
+  const undatedRows = jobs.filter((j) => !(toDateOnly(j.start_date) && toDateOnly(j.end_date ?? j.due_date)));
+  const undated = undatedRows.length;
   if (!dated.length) {
-    return { start: null, end: null, totalDays: 0, todayPct: null, groups: [], months: [], weeks: [], overdue: 0, undated };
+    return { start: null, end: null, totalDays: 0, todayPct: null, groups: [], months: [], weeks: [], overdue: 0, undated, undatedRows, unscheduled: [] };
   }
 
   // THE WINDOW IS SET BY COMMITTED WORK, NOT BY EVERY BAR.
@@ -120,12 +137,11 @@ export function ganttLayout(jobs, { asOf = todayDate(), scaleFromAll = false } =
   let overdue = 0;
   const byCat = new Map(CATEGORY_ORDER.map((c) => [c, []]));
   for (const { job, s, e } of dated) {
-    // A bar that ends before today is a job whose promised date has passed and
-    // which is still open. Worth its own colour: nothing else in the app shows
-    // this, because the board sorts by due date and an overdue job just looks
-    // like the top row.
-    // ...and still open: finished work that ended before today is just finished.
-    const isOverdue = utc(e) < utc(asOf) && !job.is_stock && !job.completed;
+    // PAST DUE AS THE BOARD COUNTS IT: the end date has passed and the order is
+    // still open, stock builds included. The board's "20 past due" and the
+    // chart's count were two numbers for one thing while the chart left stock
+    // out (Pete, 10 Dec 2026). Stock is still drawn as stock, dashed.
+    const isOverdue = utc(e) < utc(asOf) && !job.completed;
     if (isOverdue) overdue += 1;
 
     // +1 so a same-day job still has width; every bar covers whole days.
@@ -142,6 +158,7 @@ export function ganttLayout(jobs, { asOf = todayDate(), scaleFromAll = false } =
       ...job,
       startDisplay: toAU(s),
       endDisplay: toAU(e),
+      span: shortSpan(s, e, asOf),
       days: daysBetween(s, e) + 1,
       leftPct: left,
       widthPct: width,
@@ -198,9 +215,9 @@ export function ganttLayout(jobs, { asOf = todayDate(), scaleFromAll = false } =
     cursor = nextMonth;
   }
 
-  // Weekly gridlines.
+  // Weekly gridlines, each a Monday, with its day of the month for the scale.
   const weeks = [];
-  for (let d = start; utc(d) < utc(end); d = addDays(d, 7)) weeks.push({ leftPct: pct(d), date: toISO(d) });
+  for (let d = start; utc(d) < utc(end); d = addDays(d, 7)) weeks.push({ leftPct: pct(d), date: toISO(d), day: d.d });
 
   const clipped = groups.flatMap((g) => g.rows).filter((r) => r.clippedStart || r.clippedEnd).length;
 
@@ -209,7 +226,7 @@ export function ganttLayout(jobs, { asOf = todayDate(), scaleFromAll = false } =
     startDisplay: toAU(start), endDisplay: toAU(end),
     todayPct: pct(asOf),
     todayDisplay: toAU(asOf),
-    groups, months, weeks, overdue, undated,
+    groups, months, weeks, overdue, undated, undatedRows,
     rowCount: dated.length,
   };
 }
@@ -223,69 +240,143 @@ const el = (tag, cls, text) => {
   return n;
 };
 
+// ---- THE ORDER'S PANE -------------------------------------------------------
+// Pressing a bar opens the order beneath its row: the board's own row, opened,
+// with its note, its status and its tools. Not a dialog: nothing is dimmed and
+// nothing moves, the pane floats over the rows below (Pete, 10 Dec 2026). A
+// press anywhere outside it shuts it, as does Escape; a dialog it opened (Hide,
+// Complete, Label) is not outside it. It stays open through a redraw, so an
+// edit made in it is seen in it, and goes when its order leaves the chart.
+
+let openProd = null;     // the order whose pane is open, kept across redraws
+let pane = null;         // { prod, el, bar, row, chart, onScroll }
+let paneWired = false;
+
+/** Shut the order's pane, if one is open. */
+export function closePane() {
+  openProd = null;
+  dropPane();
+}
+
+/** Which order's pane is open, if any (tests). */
+export const openPane = () => openProd;
+
+function dropPane() {
+  if (!pane) return;
+  pane.el.remove();
+  pane.row.classList.remove('is-picked');
+  pane.bar.classList.remove('is-picked');
+  pane.bar.setAttribute('aria-expanded', 'false');
+  pane.chart.removeEventListener('scroll', pane.onScroll);
+  pane = null;
+}
+
+function wirePane() {
+  if (paneWired) return;
+  paneWired = true;
+  // Capture, so the press is seen before whatever it lands on acts.
+  document.addEventListener('pointerdown', (e) => {
+    if (!pane) return;
+    const t = e.target;
+    if (!(t instanceof Element)) return;
+    // Its own bar toggles it; a press on another bar shuts this one and opens that.
+    if (pane.bar.contains(t)) return;
+    if (t.closest('.g-pane, .overlay.show, #toast, dialog[open]')) return;
+    closePane();
+  }, true);
+  // Escape shuts it, unless a dialog is open over it: that Escape is the
+  // dialog's. Seen first, before the dialog's own handler takes the dialog away.
+  window.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !pane || document.querySelector('.overlay.show')) return;
+    const { bar } = pane;
+    closePane();
+    bar.focus();
+  }, true);
+}
+
+function showPane({ r, row, bar, chart, canvas, content }) {
+  dropPane();
+  const box = el('div', 'g-pane');
+  box.setAttribute('role', 'region');
+  box.setAttribute('aria-label', `${r.prod_no}, ${jobTitle(r)}`);
+  box.append(content);
+  canvas.append(box);
+  // Under the row, across the part of the chart that is on screen.
+  const place = () => {
+    const c = canvas.getBoundingClientRect();
+    box.style.top = `${row.getBoundingClientRect().bottom - c.top + 4}px`;
+    box.style.left = `${chart.scrollLeft + 8}px`;
+    box.style.width = `${Math.max(280, chart.clientWidth - 16)}px`;
+  };
+  place();
+  const onScroll = () => { box.style.left = `${chart.scrollLeft + 8}px`; };
+  chart.addEventListener('scroll', onScroll, { passive: true });
+  row.classList.add('is-picked');
+  bar.classList.add('is-picked');
+  bar.setAttribute('aria-expanded', 'true');
+  pane = { prod: r.prod_no, el: box, bar, row, chart, onScroll };
+  openProd = r.prod_no;
+}
+
+// ---- the chart's height -----------------------------------------------------
+// The chart scrolls inside its own box, both ways, so its month scale can stay
+// at the top and its names at the left. The box runs to the foot of the window
+// from where it starts, and no shorter than a useful chart.
+function fitHeight(chart) {
+  const top = chart.getBoundingClientRect().top + window.scrollY;
+  if (Number.isFinite(top)) chart.style.setProperty('--g-top', `${Math.round(top)}px`);
+}
+let resizeWired = false;
+function wireResize() {
+  if (resizeWired) return;
+  resizeWired = true;
+  addEventListener('resize', () => { for (const c of document.querySelectorAll('.gantt')) fitHeight(c); }, { passive: true });
+}
+
 /**
  * Draw the chart into a host element.
  *
  * @param {Object} opts
  * @param {'rows'|'packed'} opts.mode   one bar per line, or lanes per category
  * @param {number|null} opts.pxPerDay   fixed scale (scrolls) instead of fitting
- * @param {(job)=>void} opts.onBarClick called when a bar is clicked
+ * @param {(row)=>Node|null} opts.paneFor  the order's pane content; a bar with
+ *   none is not pressable
+ * @param {boolean} opts.partChips      mark part orders, as the board does
  */
 export function renderGantt(host, jobs, opts = {}) {
   // `isCollapsed` / `onToggleCategory` keep the persistence in app.js, where the
   // rest of the collapsed state already lives. This module still only draws.
   const {
-    mode = 'rows', pxPerDay = null, onBarClick = null,
+    mode = 'rows', pxPerDay = null, paneFor = null, partChips = false,
     isCollapsed = () => false, onToggleCategory = null, toToday = true,
   } = opts;
+  wirePane();
+  wireResize();
   // A redraw - every edit is one - leaves a scrolled chart where it was.
-  const was = host.querySelector('.gantt.is-wide');
-  const kept = was && !toToday ? { chart: was.scrollLeft, host: host.scrollLeft } : null;
+  const was = host.querySelector('.gantt');
+  const kept = was && !toToday ? { left: was.scrollLeft, top: was.scrollTop } : null;
+  // The pane's element goes with the old chart; which order it was is kept.
+  if (pane) { const keep = openProd; dropPane(); openProd = keep; }
   host.textContent = '';
   // A scrolling chart has no reason to narrow its window.
   const g = ganttLayout(jobs, { ...opts, scaleFromAll: opts.scaleFromAll ?? Boolean(pxPerDay) });
 
   if (!g.groups.length) {
+    openProd = null;
     host.append(el('div', 'state', 'Nothing to chart — no job on the board has both a start and an end date.'));
     return g;
   }
 
-  const summary = el('div', 'g-summary');
-  summary.append(el('span', null, count(g.rowCount, 'job')));
-  summary.append(el('span', 'sep', '·'));
-  summary.append(el('span', null, `${g.startDisplay} — ${g.endDisplay}`));
-  if (g.overdue) {
-    summary.append(el('span', 'sep', '·'));
-    const od = el('span', 'g-overdue-count', `${g.overdue} past ${g.overdue === 1 ? 'its' : 'their'} end date`);
-    summary.append(od);
-  }
-  if (g.undated) {
-    summary.append(el('span', 'sep', '·'));
-    summary.append(el('span', null, `${g.undated} without dates, not shown`));
-  }
-  if (g.clipped) {
-    summary.append(el('span', 'sep', '\u00b7'));
-    summary.append(el('span', 'g-clip-note',
-      `${g.clipped} run past the chart edge (\u2039 \u203a)`));
-  }
-  if (g.unscheduled.length) {
-    summary.append(el('span', 'sep', '\u00b7'));
-    summary.append(el('span', 'g-clip-note',
-      `${g.unscheduled.length} with dates outside this window, listed below`));
-  }
-  host.append(summary);
+  const chart = el('div', `gantt${mode === 'packed' ? ' is-packed' : ''}${pxPerDay ? ' is-wide' : ''}`);
+  // The track is at least so many pixels a day; the everything-view is exactly
+  // so many, because a two-year span squeezed into one screen is a smear.
+  chart.style.setProperty('--g-days', String(g.totalDays));
+  chart.style.setProperty('--g-px', `${pxPerDay ?? MIN_PX_PER_DAY}px`);
+  chart.style.setProperty('--g-weeks', String(g.weeks.length));
+  const canvas = el('div', 'g-canvas');
+  const onChart = g.todayPct != null && g.todayPct >= 0 && g.todayPct <= 100;
 
-  const chart = el('div', `gantt${mode === 'packed' ? ' is-packed' : ''}`);
-
-  // A fixed day width makes the chart scroll rather than compress, which is
-  // what the everything-view needs — a two-year span squeezed into one screen
-  // is a smear.
-  if (pxPerDay) {
-    chart.classList.add('is-wide');
-    chart.style.setProperty('--g-track', `${Math.round(g.totalDays * pxPerDay)}px`);
-  }
-
-  // --- header: months over the timeline ---
+  // --- the scale: months, each week's Monday, and today ---
   const head = el('div', 'g-row g-head');
   head.append(el('div', 'g-label'));
   const scale = el('div', 'g-scale');
@@ -295,142 +386,163 @@ export function renderGantt(host, jobs, opts = {}) {
     band.style.width = `${m.widthPct}%`;
     scale.append(band);
   }
+  for (const w of g.weeks) {
+    const day = el('span', 'g-day', String(w.day));
+    day.style.left = `${w.leftPct}%`;
+    scale.append(day);
+  }
+  if (onChart) {
+    const now = el('span', 'g-now', 'Today');
+    now.style.left = `${g.todayPct}%`;
+    now.title = g.todayDisplay;
+    scale.append(now);
+  }
   head.append(scale);
-  chart.append(head);
+  canvas.append(head);
 
-  const gridlines = (into) => {
-    for (const w of g.weeks) {
-      const line = el('div', 'g-week');
-      line.style.left = `${w.leftPct}%`;
-      into.append(line);
+  const rowsByProd = new Map();
+
+  const makeBar = (r, row, { showLabel }) => {
+    // Finished work is not finished again, and opens nothing.
+    const content = paneFor && !r.completed ? () => paneFor(r) : null;
+    const bar = el('div', `g-bar${r.overdue ? ' is-overdue' : ''}${r.is_stock ? ' is-stock' : ''}`
+      + `${r.completed ? ' is-done' : ''}`
+      + `${r.clippedStart ? ' clip-start' : ''}${r.clippedEnd ? ' clip-end' : ''}`);
+    bar.style.left = `${r.leftPct}%`;
+    bar.style.width = `${r.widthPct}%`;
+    bar.title = `${r.prod_no} — ${jobTitle(r)}`
+      + `\n${r.span}  (${r.days} ${r.days === 1 ? 'day' : 'days'})`
+      + `${r.is_stock ? '\nStock build — no committed date' : ''}`
+      + `${r.completed ? '\nCompleted' : ''}`
+      + `${r.overdue ? '\nPast due' : ''}`
+      + `${r.clippedStart ? '\nStarts before this chart begins' : ''}`
+      + `${r.clippedEnd ? '\nRuns past the end of this chart' : ''}`;
+
+    // Progress fill. Nothing sets this yet beyond completion, but a done job
+    // reads as full immediately rather than waiting on floor tracking.
+    if (typeof r.progress === 'number' && r.progress > 0) {
+      const fill = el('div', 'g-fill');
+      fill.style.width = `${Math.min(100, r.progress * 100)}%`;
+      bar.append(fill);
     }
-    if (g.todayPct >= 0 && g.todayPct <= 100) {
-      const now = el('div', 'g-today');
-      now.style.left = `${g.todayPct}%`;
-      now.title = `Today — ${g.todayDisplay}`;
-      into.append(now);
+    if (showLabel) bar.append(el('span', 'g-bar-text', r.days >= 8 ? jobTitle(r) : ''));
+    if (content) {
+      const toggle = () => {
+        if (openProd === r.prod_no && pane) { closePane(); return; }
+        const node = content();
+        if (!node) return;
+        showPane({ r, row, bar, chart, canvas, content: node });
+      };
+      bar.classList.add('is-clickable');
+      bar.tabIndex = 0;
+      bar.setAttribute('role', 'button');
+      bar.setAttribute('aria-expanded', 'false');
+      bar.setAttribute('aria-label', `${r.prod_no}, ${jobTitle(r)}, ${r.span}`);
+      bar.dataset.focus = `bar:${r.prod_no}`;
+      bar.addEventListener('click', toggle);
+      bar.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        e.preventDefault();
+        toggle();
+      });
+      rowsByProd.set(r.prod_no, { r, row, bar, content });
     }
+    return bar;
   };
 
   for (const group of g.groups) {
     const shut = isCollapsed(group.category);
-    const banner = el('div', `g-row g-banner${shut ? ' is-collapsed' : ''}`);
-    // Press anywhere on it, not only the name.
-    if (onToggleCategory) banner.addEventListener('click', () => onToggleCategory(group.category));
+    const card = el('section', `g-card${shut ? ' is-collapsed' : ''}`);
 
-    // The whole banner is the hit target, not a caret: it spans the chart and
-    // there is nothing else on that line to click by accident.
-    const label = el(onToggleCategory ? 'button' : 'div', 'g-label');
+    // THE BOARD'S CATEGORY HEAD: a drawn caret, the name in Friz Quadrata, the
+    // count beside it, and the red line under it while it is open. Its words
+    // stay at the left while the chart scrolls sideways.
+    const headRow = el('div', 'g-card-head');
+    const cat = el(onToggleCategory ? 'button' : 'div', 'g-cat');
     if (onToggleCategory) {
-      label.dataset.focus = `gantt:${group.category}`;
-      label.setAttribute('aria-expanded', String(!shut));
-      label.append(el('span', 'g-caret', shut ? '\u25b8' : '\u25be'));
+      cat.type = 'button';
+      cat.dataset.focus = `gantt:${group.category}`;
+      cat.setAttribute('aria-expanded', String(!shut));
+      cat.addEventListener('click', () => onToggleCategory(group.category));
     }
-    label.append(el('span', 'g-band-name', group.category));
-    banner.append(label);
+    cat.append(el('span', 'g-caret'), el('h2', null, group.category), el('span', 'n', String(group.rows.length)));
+    headRow.append(cat);
+    card.append(headRow);
 
-    const bscale = el('div', 'g-scale');
-    gridlines(bscale);
-    bscale.append(el('span', 'g-banner-n', `${group.rows.length}`));
-    banner.append(bscale);
-    chart.append(banner);
-
-    if (shut) continue;
-
-    const makeBar = (r, { showLabel }) => {
-      // Finished work is not finished again: that would move its date.
-      const press = onBarClick && !r.completed ? onBarClick : null;
-      const bar = el('div', `g-bar${r.overdue ? ' is-overdue' : ''}${r.is_stock ? ' is-stock' : ''}`
-        + `${r.completed ? ' is-done' : ''}`
-        + `${r.clippedStart ? ' clip-start' : ''}${r.clippedEnd ? ' clip-end' : ''}`);
-      bar.style.left = `${r.leftPct}%`;
-      bar.style.width = `${r.widthPct}%`;
-      bar.title = `${r.prod_no} — ${jobTitle(r)}`
-        + `\n${r.startDisplay} → ${r.endDisplay}  (${r.days} days)`
-        + `${r.is_stock ? '\nStock build — no committed date' : ''}`
-        + `${r.completed ? '\nCompleted' : ''}`
-        + `${r.overdue ? '\nEnd date has passed' : ''}`
-        + `${r.clippedStart ? '\nStarts before this chart begins' : ''}`
-        + `${r.clippedEnd ? '\nRuns past the end of this chart' : ''}`
-        + (press ? '\n\nClick to mark complete' : '');
-
-      // Progress fill. Nothing sets this yet beyond completion, but a done job
-      // reads as full immediately rather than waiting on floor tracking.
-      if (typeof r.progress === 'number' && r.progress > 0) {
-        const fill = el('div', 'g-fill');
-        fill.style.width = `${Math.min(100, r.progress * 100)}%`;
-        bar.append(fill);
+    if (!shut) {
+      const body = el('div', 'g-body');
+      // The week lines and today's line are drawn once for the card, under its
+      // rows, and never over the names at the left.
+      body.append(el('div', 'g-grid'));
+      if (onChart) {
+        const now = el('div', 'g-today');
+        now.style.setProperty('--at', String(g.todayPct));
+        now.title = `Today — ${g.todayDisplay}`;
+        body.append(now);
       }
-      if (showLabel) bar.append(el('span', 'g-bar-text', r.days >= 8 ? jobTitle(r) : ''));
-      if (press) {
-        bar.classList.add('is-clickable');
-        bar.tabIndex = 0;
-        bar.setAttribute('role', 'button');
-        bar.setAttribute('aria-label', `${r.prod_no}, ${jobTitle(r)}, ${r.startDisplay} to ${r.endDisplay}`);
-        bar.dataset.focus = `bar:${r.prod_no}`;
-        bar.addEventListener('click', () => press(r));
-        bar.addEventListener('keydown', (e) => {
-          if (e.key !== 'Enter' && e.key !== ' ') return;
-          e.preventDefault();
-          press(r);
+
+      if (mode === 'packed') {
+        // Every job in the category on as few lines as they fit on. Labels move
+        // into the bars, because a lane holds several jobs and the label column
+        // can only name one.
+        group.lanes.forEach((lane, i) => {
+          const row = el('div', 'g-row g-lane');
+          const label = el('div', 'g-label');
+          if (i === 0) label.append(el('span', 'g-name', `${group.lanes.length} lane${group.lanes.length > 1 ? 's' : ''}`));
+          row.append(label);
+          const track = el('div', 'g-track');
+          for (const r of lane) track.append(makeBar(r, row, { showLabel: true }));
+          row.append(track);
+          body.append(row);
         });
+      } else {
+        for (const r of group.rows) {
+          const row = el('div', `g-row${r.overdue ? ' is-overdue' : ''}${r.is_stock ? ' is-stock' : ''}`
+            + `${r.completed ? ' is-done' : ''}`);
+
+          const label = el('div', 'g-label');
+          label.append(el('span', 'g-prod', r.prod_no));
+          const name = el('span', 'g-name', jobTitle(r));
+          label.append(name);
+          if (partChips && r.part_order) label.append(el('span', 'part-chip', 'PART'));
+          label.title = `${r.prod_no} — ${jobTitle(r)}`;
+          row.append(label);
+
+          const track = el('div', 'g-track');
+          track.append(makeBar(r, row, { showLabel: true }));
+
+          // The dates sit outside the bar so a short job is still readable, on
+          // whichever side has room: past the right edge they widened the page.
+          const tag = el('div', 'g-dates', r.span);
+          if (r.leftPct + r.widthPct > DATES_FIT && r.leftPct > 100 - DATES_FIT) tag.style.right = `calc(${100 - r.leftPct}% + 8px)`;
+          else if (r.leftPct + r.widthPct > DATES_FIT) tag.hidden = true;
+          else tag.style.left = `calc(${r.leftPct + r.widthPct}% + 8px)`;
+          track.append(tag);
+
+          row.append(track);
+          body.append(row);
+        }
       }
-      return bar;
-    };
-
-    if (mode === 'packed') {
-      // Every job in the category on as few lines as they fit on. Labels move
-      // into the bars, because a lane holds several jobs and the label column
-      // can only name one.
-      group.lanes.forEach((lane, i) => {
-        const row = el('div', 'g-row g-lane');
-        const label = el('div', 'g-label');
-        if (i === 0) label.append(el('span', 'g-name', `${group.lanes.length} lane${group.lanes.length > 1 ? 's' : ''}`));
-        row.append(label);
-        const track = el('div', 'g-scale');
-        gridlines(track);
-        for (const r of lane) track.append(makeBar(r, { showLabel: true }));
-        row.append(track);
-        chart.append(row);
-      });
-    } else {
-      for (const r of group.rows) {
-        const row = el('div', `g-row${r.overdue ? ' is-overdue' : ''}${r.is_stock ? ' is-stock' : ''}`
-          + `${r.completed ? ' is-done' : ''}`);
-
-        const label = el('div', 'g-label');
-        label.append(el('span', 'g-prod', r.prod_no));
-        label.append(el('span', 'g-name', jobTitle(r)));
-        label.title = `${r.prod_no} — ${jobTitle(r)}`;
-        row.append(label);
-
-        const track = el('div', 'g-scale');
-        gridlines(track);
-        track.append(makeBar(r, { showLabel: true }));
-
-        // The dates sit outside the bar so a short job is still readable, on
-        // whichever side has room: past the right edge they widened the page.
-        const tag = el('div', 'g-dates', `${r.startDisplay} – ${r.endDisplay}`);
-        if (r.leftPct + r.widthPct > DATES_FIT && r.leftPct > 100 - DATES_FIT) tag.style.right = `calc(${100 - r.leftPct}% + 8px)`;
-        else if (r.leftPct + r.widthPct > DATES_FIT) tag.hidden = true;
-        else tag.style.left = `calc(${r.leftPct + r.widthPct}% + 8px)`;
-        track.append(tag);
-
-        row.append(track);
-        chart.append(row);
-      }
+      card.append(body);
     }
+    canvas.append(card);
   }
 
+  chart.append(canvas);
   host.append(chart);
+  fitHeight(chart);
+
+  // The names at the left gain an edge once bars can slide under them.
+  const edge = () => chart.classList.toggle('is-scrolled', chart.scrollLeft > 0);
+  chart.addEventListener('scroll', edge, { passive: true });
 
   // A scrolling chart opens on today, not on the oldest job. The history is
   // there to scroll back to; what the manager wants first is now and next.
   // A little context to the left, so today is not jammed against the edge.
   if (kept) {
-    chart.scrollLeft = kept.chart;
-    host.scrollLeft = kept.host;
-  } else if (pxPerDay && g.todayPct != null) {
+    chart.scrollLeft = kept.left;
+    chart.scrollTop = kept.top;
+  } else if (onChart) {
     const scrollToToday = () => {
       // Reading geometry forces layout, so the element really is scrollable by
       // the time scrollLeft is assigned. Setting it inside a bare rAF ran
@@ -443,35 +555,40 @@ export function renderGantt(host, jobs, opts = {}) {
       // label column, so arithmetic on the two overshoots by the label width.
       const line = chart.querySelector('.g-today');
       if (!line) return false;
+      const label = chart.querySelector('.g-head .g-label')?.getBoundingClientRect().width ?? 0;
       const into = (line.getBoundingClientRect().x - chart.getBoundingClientRect().x)
-        + chart.scrollLeft;
+        + chart.scrollLeft - label;
 
       // Keep a little history on screen so today is not jammed against the edge.
-      const lead = Math.min(180, chart.clientWidth * 0.18);
+      const lead = Math.min(180, (chart.clientWidth - label) * 0.18);
       chart.scrollLeft = Math.max(0, Math.min(max, into - lead));
       return true;
     };
     // Once now, and again next frame for the case where the tab is still
     // offstage and has no width yet.
-    if (!scrollToToday()) requestAnimationFrame(scrollToToday);
+    if (!scrollToToday()) requestAnimationFrame(() => { scrollToToday(); edge(); });
+  }
+  edge();
+
+  // The pane that was open stays open, under its order, while it is here.
+  if (openProd) {
+    const at = rowsByProd.get(openProd);
+    const node = at?.content();
+    if (at && node) showPane({ r: at.r, row: at.row, bar: at.bar, chart, canvas, content: node });
+    else openProd = null;
   }
 
-  if (g.unscheduled.length) {
-    const box = el('div', 'g-unscheduled');
-    const h = el('div', 'g-unsched-head');
-    h.append(el('strong', null, `${count(g.unscheduled.length, 'job is', 'jobs are')} not on the chart`));
-    h.append(el('span', null,
-      'Their start and end dates fall entirely outside it, so a bar would say nothing. '
-      + 'Stock builds sit on the board indefinitely and their ERP dates are set once and '
-      + 'not revised \u2014 the work can be live even when the dates are months old.'));
-    box.append(h);
-
-    for (const r of g.unscheduled) {
+  // What the chart cannot draw: dates wholly outside it, or none at all.
+  const off = [...g.unscheduled, ...g.undatedRows.map((r) => ({ ...r, span: null }))];
+  if (off.length) {
+    const box = el('section', 'g-unscheduled');
+    box.append(el('h2', 'g-unsched-head', `${count(off.length, 'job is', 'jobs are')} not on the chart`));
+    for (const r of off) {
       const row = el('div', 'g-unsched-row');
       row.append(el('span', 'g-prod', r.prod_no));
       row.append(el('span', 'g-name', jobTitle(r)));
-      row.append(el('span', 'g-cat', r.category));
-      row.append(el('span', 'g-when', `${r.startDisplay} \u2013 ${r.endDisplay}`));
+      row.append(el('span', 'g-cat', r.category ?? ''));
+      row.append(el('span', 'g-when', r.span ?? 'No dates'));
       box.append(row);
     }
     host.append(box);

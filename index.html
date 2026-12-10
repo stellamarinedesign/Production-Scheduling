@@ -457,11 +457,15 @@
 
     <section id="tabGantt" class="offstage">
       <div class="view-bar">
+        <span class="vb-group">
+        <button class="mini" id="ganttCollapseAll">Collapse all</button>
         <button class="mini" id="ganttPacked" aria-pressed="false">Stack into lanes</button>
         <button class="mini" id="ganttAll" aria-pressed="false">Show everything</button>
-        <span class="spacer"></span>
-        <span class="hint" id="ganttHint">Click a bar to mark it complete.</span>
         <span class="held-note">Latest board not yet loaded</span>
+        </span>
+        <span class="vb-group vb-end">
+        <span class="hint" id="ganttCount"></span>
+        </span>
       </div>
       <div id="gantt"></div>
     </section>

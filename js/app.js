@@ -35,7 +35,7 @@ import { loadLatestFirst, saveLatestFirst, byLatestChange } from './history-orde
 import { Store, packRows, unpackRows, isNewerImport } from './store.js';
 import { renderPrint, fitWarehouse, renderWatermakers, measure, fitToPage, fitHorizon, pageRule,
          WAREHOUSE_PAPER, renderLanePrint, fitLaneToPage } from './print.js';
-import { renderGantt } from './gantt.js';
+import { renderGantt, closePane as closeGanttPane } from './gantt.js';
 import { balanceColumns } from './print.js';
 import { openItemHistory, logImportChanges, wireChangeRow } from './item-history.js';
 import { createReview } from './import-review.js';
@@ -1291,6 +1291,8 @@ function wireRowTaps() {
   document.addEventListener('click', (e) => {
     const row = e.target.closest('.job, .lane-row, .hist-row');
     if (!row || row.classList.contains('col-head')) return;
+    // The Gantt's pane is one order, always opened: its row does not fold.
+    if (row.closest('.g-pane')) return;
     // A control inside the row is the thing being used, not the row itself -
     // otherwise opening the status select would also collapse what it sits in.
     if (e.target.closest('button, select, input, textarea, a, label')) return;
@@ -1336,11 +1338,19 @@ function wireControls() {
       state.gantt[key] = !state.gantt[key];
       saveGanttPrefs(state.gantt);
       paint();
+      closeGanttPane();
       renderGanttView({ arriving: true });
     });
   };
   ganttToggle('ganttPacked', 'packed');
   ganttToggle('ganttAll', 'all');
+  // Every category on the chart shut, or every one open, as on the board.
+  $('ganttCollapseAll').addEventListener('click', () => {
+    const shut = ganttCats.some((c) => !collapsed.has(`gantt:${c}`));
+    for (const c of ganttCats) { if (shut) collapsed.add(`gantt:${c}`); else collapsed.delete(`gantt:${c}`); }
+    saveCollapsed(collapsed);
+    renderGanttView();
+  });
   $('printBtn').addEventListener('click', () => { showTab('print'); window.print(); });
   // Ctrl+P from another tab prints the sheet of the list being read, drawn for
   // the paper, as the Print tab would have: the preview otherwise holds whatever
@@ -1434,6 +1444,7 @@ function showTab(which) {
   // measures itself to fit the page. Neither can do that while off-canvas, so
   // both are drawn on arrival rather than on rebuild.
   if (which === 'gantt') renderGanttView({ arriving: true });
+  else closeGanttPane();
   // The print host cannot be measured while it is off-canvas, so the sheet is
   // drawn on arrival rather than on rebuild.
   if (which === 'print') renderPrintSheet();
@@ -2066,9 +2077,13 @@ function setStatus(j, value) {
   setOverride(j.prod_no, { status: value, statusFrom: j.erp_status }, `${j.prod_no} set to ${value}.`);
 }
 
-function jobRow(j, { full = false } = {}) {
+/**
+ * One order's row. `open` and `onToggle` are for a row shown on its own,
+ * opened, as the Gantt's pane shows one: its caret shuts the pane, not the fold.
+ */
+function jobRow(j, { full = false, open = openRows.has(j.prod_no), onToggle = null } = {}) {
   const row = el('div', `job${j.on_hold ? ' on-hold' : ''}${j.hidden ? ' is-hidden' : ''}`
-    + `${full ? ' is-full' : ''}${openRows.has(j.prod_no) ? ' is-open' : ''}`);
+    + `${full ? ' is-full' : ''}${open ? ' is-open' : ''}`);
   row.dataset.prod = j.prod_no;
 
   // THE FLOOR'S ROW IS THE PRINTED ROW: production number, vessel, due date.
@@ -2131,10 +2146,10 @@ function jobRow(j, { full = false } = {}) {
   const hide = el('button', `mini${j.hidden ? ' on' : ''}`, j.hidden ? 'Show' : 'Hide');
   hide.addEventListener('click', () => (j.hidden ? unhide(j) : openHideDialog(j)));
   acts.append(hide);
-  const more = el('button', 'mini more', openRows.has(j.prod_no) ? '\u25be' : '\u25b8');
+  const more = el('button', 'mini more', open ? '\u25be' : '\u25b8');
   more.setAttribute('aria-label', `Controls for ${j.prod_no}`);
-  more.setAttribute('aria-expanded', String(openRows.has(j.prod_no)));
-  more.addEventListener('click', () => toggleRow(row, openRows));
+  more.setAttribute('aria-expanded', String(open));
+  more.addEventListener('click', () => (onToggle ? onToggle() : toggleRow(row, openRows)));
   acts.append(more);
   row.append(acts);
 
@@ -2204,6 +2219,9 @@ function jobRow(j, { full = false } = {}) {
   return row;
 }
 
+/** The categories the Gantt drew last, for its Collapse all. */
+let ganttCats = [];
+
 function renderGanttView({ arriving = false } = {}) {
   const { packed, all } = state.gantt;
 
@@ -2222,7 +2240,7 @@ function renderGanttView({ arriving = false } = {}) {
   // History's jobs, from their snapshots, where the snapshot kept the dates.
   // Snapshots written before the dates were kept had theirs filled in once,
   // from the import records, by a script outside the app; one with none is
-  // counted with the jobs "without dates, not shown" (gantt.js).
+  // listed beneath the chart with "No dates" (gantt.js).
   const whole = all ? buildBoard(state.rows, {
     codeMap: state.codeMap, asOf: today(), overrides: state.overrides,
     itemOverrides: state.itemOverrides, horizonWeeks: null, includeCompleted: true,
@@ -2241,9 +2259,11 @@ function renderGanttView({ arriving = false } = {}) {
     pxPerDay: all ? 8 : null,
     // Today is where it opens; after that it stays where it was scrolled to.
     toToday: arriving,
-    // Held while the board is the saved copy, like every other control that writes.
-    // A finished bar (History's, on Show everything) opens nothing.
-    onBarClick: Auth.isManager && !isHeld() ? (r) => { if (!r.completed) openCompleteDialog([r]); } : null,
+    // A bar opens its order beneath it, as the board shows it opened: the note,
+    // the status and the tools. Held while the board is the saved copy, like
+    // every other control that writes. A finished bar opens nothing.
+    paneFor: Auth.isManager && !isHeld() ? ganttPane : null,
+    partChips: Auth.isManager,
     isCollapsed: (cat) => collapsed.has(`gantt:${cat}`),
     onToggleCategory: (cat) => {
       const key = `gantt:${cat}`;
@@ -2252,10 +2272,34 @@ function renderGanttView({ arriving = false } = {}) {
       keepFocus(renderGanttView);
     },
   });
+  ganttCats = g.groups.map((x) => x.category);
+  showGanttCollapseAll();
 
-  $('ganttHint').textContent = all
-    ? `Completed work included \u2014 ${count(g.rowCount, 'bar')}, scroll sideways.`
-    : 'Every open production order. Click a bar to mark it complete.';
+  // The board's count in the board's words, and the finished work when it is
+  // drawn: one number for past due wherever it is read (Pete, 10 Dec 2026).
+  const done = jobs.filter((j) => j.completed).length;
+  $('ganttCount').textContent = `${jobs.length - done} on the board`
+    + (g.overdue ? ` · ${g.overdue} past due` : '')
+    + (done ? ` · ${done} completed` : '');
+}
+
+/** The Gantt's Collapse all reads what it would do, as the board's does. */
+function showGanttCollapseAll() {
+  const btn = $('ganttCollapseAll');
+  btn.textContent = ganttCats.some((c) => !collapsed.has(`gantt:${c}`)) ? 'Collapse all' : 'Expand all';
+  btn.disabled = !ganttCats.length;
+}
+
+/**
+ * An order on the Gantt, opened beneath its bar: the board's own row under the
+ * board's header, so it reads as the board's card does. Its caret shuts it.
+ */
+function ganttPane(r) {
+  const j = state.board?.jobs.find((x) => x.prod_no === r.prod_no);
+  if (!j) return null;
+  const frag = document.createDocumentFragment();
+  frag.append(boardHead({ manager: true, full: true }), jobRow(j, { full: true, open: true, onToggle: closeGanttPane }));
+  return frag;
 }
 
 // History is per lane. Completed production work, finished T&M jobs and
@@ -2473,8 +2517,7 @@ function openCompleteDialog(jobs) {
   // A side-lane job has no due date worth the name - the ERP stamps start and
   // end to the day it was raised - so say how long it has been open instead.
   const one = jobs[0];
-  // From a Gantt bar, the bar's own dates: on a touch screen this is where they are read.
-  const when = one?.startDisplay && one?.endDisplay ? `, ${one.startDisplay} \u2013 ${one.endDisplay}` : whenWords(one);
+  const when = whenWords(one);
   $('completeLede').textContent = jobs.length === 1
     ? `${one.prod_no} — ${jobTitle(one)}${when}.`
     : `${jobs.length} jobs are past their end date and still open. Untick anything `

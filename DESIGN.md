@@ -323,8 +323,10 @@ the page's type never reaches them.
   1,720px. The floor's board has no sidebar.
 - **The board** is two columns of category cards while the content column is wide enough:
   one column below a window about 1,236px wide (980px for the floor). Columns give way in a
-  fixed order as the window narrows: Created at 1,696px, the PO at 1,496px, the Gantt's dates
-  at 1,156px.
+  fixed order as the window narrows: Created at 1,696px, then the PO at 1,496px.
+- **The Gantt** scrolls in its own box, both ways, down to the foot of the window. A day is
+  never under 6px: a narrower window scrolls the chart sideways rather than squeeze it. The
+  names' column is 264px, 200px under 1,156px, 132px on a phone.
 - **Vessel code lines** are six columns (display, ERP codes, model, hull, products, buttons)
   while the content is wider than 980px. Below that the facts stack on the left, Model and
   Hull labelled. The buttons sit two by two at the right at every width.
@@ -416,6 +418,23 @@ sidebar are flat.
   far right; on a phone they are an even two-column grid.
 - **The fold:** only the category whose heading was just pressed grows open. Every other
   redraw draws plainly.
+
+### The Gantt
+
+- **The cards are the board's:** the same head, caret, name and count, the red line while
+  open. Rows are 32px on hairlines; the names (production number, vessel, a PART chip for a
+  manager) sit in an opaque column pinned at the left, over the week lines and today's line,
+  which run only in the track.
+- **The scale** stays at the top on the page's ground: the months as Labels, each Monday's
+  date, and today's tag in Link Coral, not filled.
+- **A bar** is 20px, 5px corners: a grey that holds 3:1 on the card (Muted Ash in Workshop),
+  the vessel inside it and its dates after it. Past due is Coral on its red ground and solid;
+  stock is dashed; finished work is green and struck through. A bar cut by the window's edge
+  loses its corners on that side and shows a chevron.
+- **Pressed,** a manager's bar opens its order beneath its row: the board's row, opened, on a
+  floating card (Shadow Grey, the panel's shadow). Nothing is dimmed and nothing moves; a
+  press outside it, Escape or the same bar shuts it.
+- **Jobs it cannot place** are listed on a card of their own beneath the chart.
 
 ### Vessel code lines
 
