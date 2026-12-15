@@ -5,7 +5,7 @@
 // document, and the Firestore rules read that same document. SINCE THE BOARD
 // JOINED THE HUB, Hubinator writes it: people and roles are given there, by a
 // hub master who is also a board master, and for a master the Accounts section
-// here is one line with the way there. Store.saveAccess rewrites all five lists
+// here is one line with the way there. Store.saveAccess rewrites all six lists
 // at once, so a role editor left here would erase what the hub wrote with one
 // stale press: there is none. Auth.createAccount, secondaryAuth,
 // Store.saveAccess and the helpers in access.js stay, unused, until the
@@ -38,6 +38,7 @@ const el = (tag, cls, text) => {
 const ROLE_SENTENCE = {
   [ROLE.MANAGER]: 'Manager: the board, imports, corrections.',
   [ROLE.ENGINEER]: 'Engineer: vessel codes and parts, with corrections.',
+  [ROLE.SALES]: 'Sales: the board and the part list, read-only.',
   [ROLE.FLOOR]: 'Floor: the current orders and the part list, read-only.',
   [ROLE.NONE]: 'Not signed in.',
 };
@@ -178,8 +179,9 @@ function renderAccount() {
   });
   acts.append(pw, out);
   // The way in: this page again with the flag, in this tab. A tester is in
-  // already, and so is a page that carries the flag.
-  if (!Auth.isTester && !isTestMode()) {
+  // already, and so is a page that carries the flag. Sales changes nothing,
+  // so has nothing to try out: a control that cannot be used is not shown.
+  if (!Auth.isTester && !Auth.isSales && !isTestMode()) {
     const test = el('button', 'mini', 'Test mode');
     test.addEventListener('click', () => {
       close();

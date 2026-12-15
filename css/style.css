@@ -2499,7 +2499,8 @@ button.c-catchip[aria-expanded="true"]::after, button.c-item[aria-expanded="true
 /* The floor's board has no sidebar, and its parts sidebar no Import. */
 body.role-floor:not(.parts-page) .skeleton.sk-frame { grid-template-columns: minmax(0, 1fr); }
 body.role-floor:not(.parts-page) .sk-side,
-body.role-floor .sk-side > :is(hr, .sk-key) { display: none; }
+body.role-floor .sk-side > :is(hr, .sk-key),
+body.role-sales .sk-side > :is(hr, .sk-key) { display: none; }
 @media screen and (max-width: 760px) {
   .skeleton.sk-frame { grid-template-columns: minmax(0, 1fr); min-height: 0; }
   .sk-side { display: none; }
@@ -2756,6 +2757,22 @@ body.role-floor .sk-side > :is(hr, .sk-key) { display: none; }
 body.role-floor .staff-only,
 body.role-engineer .manager-only,
 body.role-engineer .not-engineer { display: none !important; }
+/* SALES reads what a manager reads and changes nothing. What only an editor
+   uses goes by its class, with the reference page that is not theirs and the
+   manager's panels of things to act on. `.sees-board` is the other way about:
+   for whoever reads the whole board, so not the floor's. */
+body.role-sales .manager-only,
+body.role-sales .staff-only,
+body.role-sales #warnings,
+body.role-floor .sees-board,
+body.role-engineer .sees-board { display: none !important; }
+/* A side lane's status, as text, where the manager has its control. */
+.lane-row .acts .status { font-size: var(--fs-sm); color: var(--text3); }
+/* On a phone that cell is the manager's fold, opened by the row's buttons.
+   Sales has none to open it with, so it stays out: the created date and the status. */
+@media screen and (max-width: 760px) {
+  body.role-sales .lane-row .acts { display: flex; justify-content: space-between; }
+}
 
 /* ===================================================================
    PARTS

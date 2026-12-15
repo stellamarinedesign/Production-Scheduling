@@ -9,7 +9,7 @@ import { CATEGORY_ORDER, PRINT_LAYOUT, EXCLUSION_ORDER, EXCLUSION_GROUP_LABEL,
          SETTABLE_STATUSES, ERP_CLOSER, isPartOrder } from './rules.js';
 import { stellaCode, labelFor, existingBoats, acceptNewCode, applyTemplate,
   setBuilders, buildersConfigured } from './vessel-codes.js';
-import { Auth, ROLE, setManagers, setEngineers, setMasters, setTesters, tidyEmail } from './auth.js';
+import { Auth, ROLE, setManagers, setEngineers, setMasters, setTesters, setSales, tidyEmail } from './auth.js';
 import { standing } from './access.js';
 import { signInForm, focusSignIn, readAccess, notListed, offerManager, watchRole, hubDownCard } from './sign-in.js';
 import { savedCopyAllowed, hubNote } from './hub-bridge.js';
@@ -44,7 +44,7 @@ import { createReview } from './import-review.js';
 import { startup, keepWatch, deviceCache, recallSession, rememberSession, forgetDevice, hold, isHeld } from './boot.js';
 import { isConfigured } from './firebase.js';
 import './press.js';
-import { boardHead, createdCell, createdNote, poNote, erpNote, whenWords, historyColumns, historyHead, historyRowClass } from './board-columns.js';
+import { boardHead, createdCell, createdNote, poNote, erpNote, statusNote, whenWords, historyColumns, historyHead, historyRowClass } from './board-columns.js';
 import { collapseScope, anyShut, toggleAll, historyKey, toggleRow } from './collapse.js';
 import { floorBoard, floorSignature, shareSignature } from './floor-board.js';
 import { wireBoardShell, sideLabel, fillRecord } from './board-shell.js';
@@ -237,9 +237,11 @@ async function drawSaved() {
   // Signed out of the hub since, or somebody else is signed in to it here.
   if (!savedCopyAllowed(hubNote(), session.email)) { await forget(); return null; }
   const { email, role } = session;
-  const manager = role === ROLE.MANAGER || role === ROLE.TESTER;
+  // Whoever reads the whole board is drawn the whole board: a manager, a
+  // tester, sales. What each may change is asked where it is drawn.
+  const whole = role === ROLE.MANAGER || role === ROLE.TESTER || role === ROLE.SALES;
   let data = null;
-  if (manager) {
+  if (whole) {
     const board = await deviceCache.get('board');
     const rows = Store.cachedRows();
     if (!board?.settings || !rows?.rows?.length) return null;
@@ -257,7 +259,7 @@ async function drawSaved() {
   present({ role, email, mode: 'firebase' });
   watch.saved();
 
-  if (manager) {
+  if (whole) {
     enterManager(data);
     releaseHold = hold(BOARD_EDITS);
     state.rows = data.rows.rows;
@@ -296,13 +298,14 @@ function present(st) {
   document.body.classList.toggle('role-floor', st.role === ROLE.FLOOR);
   document.body.classList.toggle('role-engineer', st.role === ROLE.ENGINEER);
   document.body.classList.toggle('role-manager', Auth.isManager);
+  document.body.classList.toggle('role-sales', st.role === ROLE.SALES);
   const who = $('whoami');
   who.textContent = st.mode === 'local' ? 'Local mode' : (st.email ?? '');
   // The role chip is for an admin alone: nobody else reads that there are roles
   // (Pete, 26 Nov 2026). Drawn again when the lists arrive (refreshRole).
   if (st.mode === 'local' || !Auth.isMaster) return;
   const chip = el('span', `role ${Auth.isManager ? 'manager' : ''}`,
-    Auth.isManager ? 'MANAGER' : st.role === ROLE.ENGINEER ? 'ENGINEER' : 'FLOOR');
+    Auth.isManager ? 'MANAGER' : st.role === ROLE.ENGINEER ? 'ENGINEER' : st.role === ROLE.SALES ? 'SALES' : 'FLOOR');
   who.append(chip);
 }
 
@@ -335,6 +338,7 @@ function takeAccess(access) {
   setEngineers(access.engineers);
   setMasters(access.masters);
   setTesters(access.testers);
+  setSales(access.sales);
   state.access = access;
 }
 
@@ -376,7 +380,7 @@ async function start(st) {
     booting('Connecting');
     watch.step('connect');
     await Store.init();
-    if (Store.mode === 'firestore' && savedFor?.role === ROLE.MANAGER) early = loadBoardData();
+    if (Store.mode === 'firestore' && (savedFor?.role === ROLE.MANAGER || savedFor?.role === ROLE.SALES)) early = loadBoardData();
     else if (Store.mode === 'firestore' && savedFor?.role === ROLE.FLOOR) early = watchFloor();
     early?.catch(() => {});
     booting('Checking your access');
@@ -476,8 +480,11 @@ async function start(st) {
   // reach the Import tab, and the Import tab is where you go when there is
   // nothing loaded. It used to be hidden behind the drop zone, which meant the
   // only way to see the app was to already have data in it.
-  showImportPage(!state.rows);
-  openAtJob();
+  // Whoever cannot upload is not shown where to: with no export yet they are
+  // told there is none, and the board fills in when one arrives (redraw).
+  showImportPage(Auth.isManager && !state.rows);
+  $('floorEmpty').hidden = Auth.isManager || Boolean(state.rows);
+  if (Auth.isManager) openAtJob();
   cameBack();
   watch.done();
   keepWatch({ what: 'Board', onLink: (cb) => Store.onLink(cb) });
@@ -508,6 +515,8 @@ function cameBack({ floor = false } = {}) {
 /**
  * The manager's board settings and controls, from what was loaded. Wired
  * once: the saved copy and the server's answer both come through here.
+ * Sales comes through here too, to read the same board: what uploads and
+ * what edits is wired for a manager alone.
  */
 let managerWired = false;
 let engineerWired = false;
@@ -526,16 +535,17 @@ function enterManager({ settings, codeMap, overrides, itemOverrides, packages })
   showSettings();
 
   $('provVersion').textContent = `v${VERSION}`;
-  $('provStore').textContent = Store.mode === 'firestore' ? 'Saved for everyone' : 'Saved on this device only';
+  $('provStore').textContent = Store.mode !== 'firestore' ? 'Saved on this device only'
+    : Auth.isManager ? 'Saved for everyone' : 'Read-only';
   $('provStore').style.color = Store.mode === 'firestore' ? '' : 'var(--red-bright)';
 
   if (managerWired) return;
   managerWired = true;
   wireHelp({ admin: () => Auth.isMaster, role: () => Auth.role });
-  wireUpload();
+  if (Auth.isManager) wireUpload();
   wireControls();
   wireRowTaps();
-  wireOverlays();
+  if (Auth.isManager) wireOverlays();
 }
 
 /**
@@ -1335,28 +1345,20 @@ function wireRowTaps() {
 }
 
 function wireControls() {
-  const horizon = $('horizon');
-  horizon.addEventListener('input', () => { $('horizonVal').textContent = count(Number(horizon.value), 'week'); });
-  horizon.addEventListener('change', () => setBoardSetting('horizon', { horizonWeeks: Number(horizon.value) }));
-  $('maxStock').addEventListener('change', (e) =>
-    setBoardSetting('maxStock', { maxStock: e.target.value === '' ? null : Math.max(0, Number(e.target.value)) }));
-  $('autoFit').addEventListener('click', () => setBoardSetting('autoFit', { autoFit: !state.settings.autoFit }));
+  // What changes something is wired for a manager alone; the views, the folds
+  // and the chart's toggles for everyone who reads the board.
+  const edits = Auth.isManager;
+  if (edits) wireEditControls();
 
-  for (const t of TABS) {
+  for (const t of TABS.filter(mayShow)) {
     const cap = t[0].toUpperCase() + t.slice(1);
     $(`tab${cap}Btn`).addEventListener('click', () => { if (state.importPage) showImportPage(false); showTab(t); });
   }
-  $('capacitySettings').addEventListener('click', editCapacity);
   wireBoardShell();
-  $('importNav').addEventListener('click', () => showImportPage(true));
   $('boardNav').addEventListener('click', () => showImportPage(false));
   for (const b of document.querySelectorAll('[id^=history][data-lane]')) {
     b.addEventListener('click', () => toggleHistory(b.dataset.lane));
   }
-  $('recentChanges').addEventListener('click', toggleRecent);
-
-  $('completePastDue').addEventListener('click', () =>
-    openCompleteDialog(state.board.warnings.pastDue ?? []));
 
   wireCollapseAll();
 
@@ -1383,6 +1385,23 @@ function wireControls() {
     saveCollapsed(collapsed);
     renderGanttView();
   });
+}
+
+/** The manager's own: the board's settings, Import, the log, Complete past due, the week limits, the sheets. */
+function wireEditControls() {
+  const horizon = $('horizon');
+  horizon.addEventListener('input', () => { $('horizonVal').textContent = count(Number(horizon.value), 'week'); });
+  horizon.addEventListener('change', () => setBoardSetting('horizon', { horizonWeeks: Number(horizon.value) }));
+  $('maxStock').addEventListener('change', (e) =>
+    setBoardSetting('maxStock', { maxStock: e.target.value === '' ? null : Math.max(0, Number(e.target.value)) }));
+  $('autoFit').addEventListener('click', () => setBoardSetting('autoFit', { autoFit: !state.settings.autoFit }));
+
+  $('importNav').addEventListener('click', () => showImportPage(true));
+  $('recentChanges').addEventListener('click', toggleRecent);
+  $('completePastDue').addEventListener('click', () =>
+    openCompleteDialog(state.board.warnings.pastDue ?? []));
+  $('capacitySettings').addEventListener('click', editCapacity);
+
   $('printBtn').addEventListener('click', () => { showTab('print'); window.print(); });
   // Ctrl+P from another tab prints the sheet of the list being read, drawn for
   // the paper, as the Print tab would have: the preview otherwise holds whatever
@@ -1445,6 +1464,10 @@ async function setBoardSetting(id, patch) {
 }
 
 const TABS = ['edit', 'gantt', 'capacity', 'calendar', 'internal', 'tm', 'print', 'hidden', 'excluded'];
+// The six views that are read. Print and the two records are a manager's:
+// the sheet's settings, and lists of what there is to act on.
+const READING_TABS = ['edit', 'gantt', 'capacity', 'calendar', 'internal', 'tm'];
+const mayShow = (tab) => Auth.isManager || READING_TABS.includes(tab);
 
 /** The print sheet each content tab corresponds to. Gantt has no sheet. */
 const SHEET_FOR_TAB = { edit: 'production', internal: 'internal', tm: 'tm' };
@@ -1465,6 +1488,7 @@ function showTab(which) {
   // ARRIVING AT PRINT SHOULD PRINT WHAT YOU WERE READING. Print is its own tab,
   // so by the time you are in it the lane you cared about is behind you unless
   // something remembers it.
+  if (!mayShow(which)) which = 'edit';
   if (SHEET_FOR_TAB[which]) setPrintLane(SHEET_FOR_TAB[which], { render: false });
   state.tab = which;
   for (const t of TABS) {
@@ -1645,6 +1669,7 @@ function redraw() {
   $('boardWrap').hidden = false;
   $('boardWrap').classList.remove('no-board');
   $('provenance').hidden = false;
+  $('floorEmpty').hidden = true;      // a reader told there was no board yet: there is one now
 
   const host = $('printPreview');
   // A rebuild can happen while the board is off screen — a live edit from
@@ -1735,6 +1760,9 @@ function codeLink(code) {
 
 function renderWarnings() {
   const host = $('warnings');
+  // Each panel, and each of the two records, is something to act on: a
+  // manager's. Sales has none of them, and no sidebar item for either record.
+  if (!Auth.isManager) { host.textContent = ''; return; }
   // What was opened or shut stays so through a redraw: every edit draws this again.
   const was = new Map([...host.querySelectorAll('details.panel')].map((d) => [d.dataset.panel, d.open]));
   host.textContent = '';
@@ -1951,8 +1979,9 @@ function renderBoard() {
   host.textContent = '';
   // The manager sees hidden jobs greyed, so they can be brought back. The
   // floor sees what the printed sheet shows — not hidden, not finished.
-  const jobs = Auth.isManager ? state.board.jobs : floorJobs();
-  const groups = byCategory(jobs, { includeHidden: Auth.isManager });
+  // Sales reads the manager's list, hidden jobs and all.
+  const jobs = Auth.seesBoard ? state.board.jobs : floorJobs();
+  const groups = byCategory(jobs, { includeHidden: Auth.seesBoard });
 
   const counts = Object.fromEntries(
     CATEGORY_ORDER.map((c) => [c, (groups.get(c) ?? []).length]));
@@ -2009,7 +2038,7 @@ function renderBoard() {
   // The toggle says what it holds: how many part orders are on the board, or
   // how many it is keeping off it.
   const po = $('partOrders');
-  const n = Auth.isManager ? (state.board.meta.part_orders ?? 0) : state.board.jobs.filter((j) => j.part_order).length;
+  const n = Auth.seesBoard ? (state.board.meta.part_orders ?? 0) : state.board.jobs.filter((j) => j.part_order).length;
   const on = state.showPartOrders;
   po.textContent = !n ? 'Part orders: none' : on ? `Part orders: ${n} shown` : `Part orders: ${n} hidden`;
   po.classList.toggle('on', on);
@@ -2019,8 +2048,8 @@ function renderBoard() {
 
 /** The folds the Collapse all button acts on now. */
 function boardFolds() {
-  const jobs = Auth.isManager ? state.board.jobs : floorJobs();
-  const groups = byCategory(jobs, { includeHidden: Auth.isManager });
+  const jobs = Auth.seesBoard ? state.board.jobs : floorJobs();
+  const groups = byCategory(jobs, { includeHidden: Auth.seesBoard });
   const done = (state.board.completed ?? []).filter((j) => (j.lane ?? 'production') === 'production');
   return collapseScope({
     recent: recentOpen,
@@ -2065,7 +2094,7 @@ function categoryBlock(cat, jobs, { full = false } = {}) {
 
   const body = el('div', 'cat-body');
   // The header has exactly the cells the rows have (board-columns.js).
-  body.append(boardHead({ manager: Auth.isManager, full }));
+  body.append(boardHead({ manager: Auth.seesBoard, full }));
   for (const j of jobs) body.append(jobRow(j, { full }));
   block.append(body);
   return block;
@@ -2124,23 +2153,28 @@ function jobRow(j, { full = false, open = openRows.has(j.prod_no), onToggle = nu
   // The PO, the status, the edit markers and the actions are the manager's
   // working notes, left out of the markup rather than hidden \u2014 a hidden grid
   // item is removed from flow and everything after it shifts a column left.
-  const manager = Auth.isManager;
+  //
+  // WHO READS, AND WHO EDITS. `sees` is whoever reads the whole board, sales
+  // included: the manager's columns, as text. `edits` is the manager alone:
+  // the marks of an edit, the hull's button, the row's tools.
+  const sees = Auth.seesBoard;
+  const edits = Auth.isManager;
 
   const prod = el('span', 'prod', j.prod_no);
-  if (manager && j.customer_po) prod.title = `PO ${j.customer_po}`;   // the PO column gives way on a narrow screen
+  if (sees && j.customer_po) prod.title = `PO ${j.customer_po}`;   // the PO column gives way on a narrow screen
   row.append(prod);
 
   // the manufacturer's PO sits next to the production number because that is the pair
   // the manager reads together when checking an order against the manufacturer. It is
   // manager-view only and never reaches the printed board.
-  if (manager) row.append(el('span', 'po', j.customer_po ?? ''));
+  if (sees) row.append(el('span', 'po', j.customer_po ?? ''));
 
   const label = el('span', 'label', jobTitle(j));
-  if (manager && j.label !== j.base_label) label.append(el('span', 'edited', 'EDITED'));
-  else if (manager && j.item_override) label.append(el('span', 'pinned', 'ITEM'));
+  if (edits && j.label !== j.base_label) label.append(el('span', 'edited', 'EDITED'));
+  else if (edits && j.item_override) label.append(el('span', 'pinned', 'ITEM'));
   // A part order is marked so the manager can see what the Part orders toggle
   // will hold back, and whether that was the code's shape or their own call.
-  if (manager && j.part_order) {
+  if (edits && j.part_order) {
     const chip = el('span', 'part-chip', 'PART');
     chip.title = j.part_order_manual ? 'Marked a part order by hand, for every job on this code'
       : 'A part order by the shape of its code: a family prefix and four digits';
@@ -2150,38 +2184,43 @@ function jobRow(j, { full = false, open = openRows.has(j.prod_no), onToggle = nu
 
   // The hull the unit is for: on the page, never on the printed sheet. Read
   // from the ERP where the admin wrote it in; the manager types it where not.
-  const hull = manager ? el('button', 'hull') : el('span', 'hull');
+  const hull = edits ? el('button', 'hull') : el('span', 'hull');
   hull.textContent = j.hull ?? '';
   hull.classList.toggle('is-manual', Boolean(j.hull_manual));
   hull.classList.toggle('is-empty', !j.hull);
-  if (manager) {
+  if (edits) {
     hull.title = j.hull_manual ? `Typed in by hand${j.hull_auto ? ` \u2014 the ERP says ${j.hull_auto}` : ''}. Click to change.`
       : j.hull ? 'From the ERP\'s order text. Click to override.' : 'No hull in the ERP\'s order text. Click to type one.';
     hull.addEventListener('click', () => openHullDialog(j));
   }
   row.append(hull);
   // When the order was entered in the ERP: the manager's, never printed.
-  if (manager) row.append(createdCell(j));
+  if (sees) row.append(createdCell(j));
 
   row.append(el('span', `due${j.is_stock ? ' stock' : ''}`, j.due_display));
-  // Status only in the full-width block, and only for the manager.
-  if (full && manager) {
-    const st = el('span', `status${j.status_manual ? ' is-manual' : ''}`, j.status);
-    if (j.status_manual) st.title = `Set by hand \u2014 the ERP says ${j.erp_status}`;
+  // Status only in the full-width block, and only for who reads the whole
+  // board. That it was set by hand is the manager's to know.
+  if (full && sees) {
+    const st = el('span', `status${edits && j.status_manual ? ' is-manual' : ''}`, j.status);
+    if (edits && j.status_manual) st.title = `Set by hand \u2014 the ERP says ${j.erp_status}`;
     row.append(st);
   }
-  if (!manager) return row;
+  if (!sees) return row;
 
   // ON THE ROW: Hide, the one control used in passing, and a caret. Everything
   // that edits the job - Label, Part, the status, Done - is folded beneath and
   // comes out when the row (or the caret) is clicked. Six controls across
   // every row crowded the columns off the page; one and a caret do not.
+  // Sales has the caret alone: the fold is where a narrow screen puts the PO
+  // and the created date, and where the status of a two-up row is read.
   const acts = el('span', 'acts');
-  const hide = el('button', `mini${j.hidden ? ' on' : ''}`, j.hidden ? 'Show' : 'Hide');
-  hide.addEventListener('click', () => (j.hidden ? unhide(j) : openHideDialog(j)));
-  acts.append(hide);
+  if (edits) {
+    const hide = el('button', `mini${j.hidden ? ' on' : ''}`, j.hidden ? 'Show' : 'Hide');
+    hide.addEventListener('click', () => (j.hidden ? unhide(j) : openHideDialog(j)));
+    acts.append(hide);
+  }
   const more = el('button', 'mini more', open ? '\u25be' : '\u25b8');
-  more.setAttribute('aria-label', `Controls for ${j.prod_no}`);
+  more.setAttribute('aria-label', `${edits ? 'Controls for' : 'Details of'} ${j.prod_no}`);
   more.setAttribute('aria-expanded', String(open));
   more.addEventListener('click', () => (onToggle ? onToggle() : toggleRow(row, openRows)));
   acts.append(more);
@@ -2193,6 +2232,13 @@ function jobRow(j, { full = false, open = openRows.has(j.prod_no), onToggle = nu
   if (po) fold.append(po);
   const created = createdNote(j);
   if (created) fold.append(created);
+  // Read, not edited: the status as text, and none of the tools.
+  if (!edits) {
+    const status = statusNote(j);
+    if (status) fold.append(status);
+    row.append(fold);
+    return row;
+  }
   // What the ERP says where a person has said otherwise.
   const erp = erpNote(j);
   if (erp) fold.append(erp);
@@ -2525,11 +2571,14 @@ function renderHistory(lane = 'production') {
         touched.dataset.head = heads.touched;
         row.append(touched);
 
+        // The cell stays, for the row's tracks; Reopen is in it for a manager alone.
         const acts = el('span', 'acts');
-        const reopen = el('button', 'mini', 'Reopen');
-        reopen.title = 'Put it back on the board';
-        reopen.addEventListener('click', () => reopenJob(j));
-        acts.append(reopen);
+        if (Auth.isManager) {
+          const reopen = el('button', 'mini', 'Reopen');
+          reopen.title = 'Put it back on the board';
+          reopen.addEventListener('click', () => reopenJob(j));
+          acts.append(reopen);
+        }
         row.append(acts);
         const fault = faultLine(foldKey, rebuild);
         if (fault) row.append(fault);
@@ -3095,7 +3144,7 @@ function laneRow(j, lane) {
   const name = el('span', 'label');
   name.append(document.createTextNode(jobTitle(j)));
   if (j.on_hold) name.append(el('span', 'flag', 'ON HOLD'));
-  if (j.label !== j.base_label) name.append(el('span', 'edited', 'EDITED'));
+  if (Auth.isManager && j.label !== j.base_label) name.append(el('span', 'edited', 'EDITED'));
   row.append(name);
 
   row.append(el('span', 'who', lane === 'tm'
@@ -3116,6 +3165,12 @@ function laneRow(j, lane) {
   // On a phone the column gives way and the opened row carries the date.
   const created = createdNote(j);
   if (created) acts.append(created);
+  // Read, not edited: the status as text where the manager has its control.
+  if (!Auth.isManager) {
+    acts.append(el('span', 'status', j.status ?? ''));
+    row.append(acts);
+    return row;
+  }
   const lbl = el('button', 'mini', 'Label');
   lbl.addEventListener('click', () => openLabelEditor(j));
   const hide = el('button', 'mini', j.hidden ? 'Show' : 'Hide');

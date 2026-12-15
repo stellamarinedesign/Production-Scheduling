@@ -389,11 +389,11 @@
         </div>
         <!-- Import is a page, not a view: a thing you go to, do, and leave,
              with nothing to say about the work once it is done, and no URL. -->
-        <div class="side-sec side-keys">
-          <button class="side-item side-key" id="tabPrintBtn"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V3h12v6"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 14h12v7H6z"/></svg><span class="nm">Print</span></button>
+        <div class="side-sec side-keys manager-only">
+          <button class="side-item side-key manager-only" id="tabPrintBtn"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V3h12v6"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 14h12v7H6z"/></svg><span class="nm">Print</span></button>
           <button class="side-item side-key manager-only" id="importNav"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg><span class="nm">Import</span></button>
         </div>
-        <div class="side-sec side-records">
+        <div class="side-sec side-records manager-only">
           <button class="side-item quiet" id="tabHiddenBtn" hidden><span class="nm">Hidden from print</span></button>
           <button class="side-item quiet" id="tabExcludedBtn" hidden><span class="nm">Excluded rows</span></button>
         </div>
@@ -428,7 +428,7 @@
         <span class="vb-group vb-end">
         <span class="hint" id="boardCount"></span>
         <button class="mini quiet manager-only" id="recentChanges">Activity log</button>
-        <button class="mini quiet manager-only" id="historyEdit" data-lane="production">History</button>
+        <button class="mini quiet sees-board" id="historyEdit" data-lane="production">History</button>
         </span>
       </div>
       <div id="board"></div>

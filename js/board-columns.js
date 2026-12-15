@@ -32,7 +32,11 @@ export const BOARD_COLUMNS = [
   { key: 'acts', head: '', manager: true },
 ];
 
-/** The columns a row has: the floor's are the printed ones and the hull. */
+/**
+ * The columns a row has: the floor's are the printed ones and the hull.
+ * `manager` is whoever reads the whole board, sales included (Auth.seesBoard):
+ * sales reads the manager's columns and has the caret's cell, for the fold.
+ */
 export const boardColumns = ({ manager = false, full = false } = {}) =>
   BOARD_COLUMNS.filter((c) => (!c.manager || manager) && (!c.full || full));
 
@@ -98,6 +102,12 @@ export const createdCell = (j) => el('span', 'created', j?.created_display ?? ''
  */
 export const createdNote = (j) =>
   (j?.created_display ? el('span', 'created-note', `Created: ${j.created_display}`) : null);
+
+/**
+ * The status among the folded notes, for whoever reads the row and has no
+ * control to read it from. Styled as the ERP's note is. Null when there is none.
+ */
+export const statusNote = (j) => (j?.status ? el('span', 'erp-note st-note', `Status: ${j.status}`) : null);
 
 /** The PO among the folded controls, where its column gives way. Null when there is none. */
 export const poNote = (j) => (j?.customer_po ? el('span', 'created-note po-note', `PO: ${j.customer_po}`) : null);

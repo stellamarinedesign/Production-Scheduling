@@ -35,6 +35,7 @@ let managerEmails = [];
 let engineerEmails = [];
 let masterEmails = [];
 let testerEmails = [];
+let salesEmails = [];
 
 export const tidyEmail = (e) => String(e ?? '').trim().toLowerCase();
 export const isEmail = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(e ?? ''));
@@ -74,12 +75,33 @@ export const isMasterEmail = (email) => masterEmails.includes(tidyEmail(email));
 export function setTesters(emails) { testerEmails = tidy(emails); }
 
 /**
+ * SALES read the board a manager reads - every view of it, live - and the
+ * part list, and change nothing: no control that edits is drawn for them, and
+ * the rules name the list for reading alone. Never in test mode: there is
+ * nothing of theirs to keep.
+ */
+export function setSales(emails) { salesEmails = tidy(emails); }
+
+/**
  * Anyone signed in who is not on that list gets the floor view: the board,
  * read-only, no manager chrome. Defaulting unknown-but-authenticated accounts
  * DOWN to floor rather than up to manager means a new account added in the
  * console can never accidentally arrive with edit rights.
  */
-export const ROLE = { MANAGER: 'manager', ENGINEER: 'engineer', FLOOR: 'floor', TESTER: 'tester', NONE: 'none' };
+export const ROLE = { MANAGER: 'manager', ENGINEER: 'engineer', SALES: 'sales', FLOOR: 'floor', TESTER: 'tester', NONE: 'none' };
+
+/**
+ * Local mode's role: the manager, unless this tab was told another - the
+ * tests, and a local copy opened to be looked at as somebody else. Read only
+ * where there is no Firebase and so nothing to be let into.
+ */
+export const LOCAL_ROLE_KEY = 'stella.board.localRole';
+function localRole() {
+  try {
+    const r = sessionStorage.getItem(LOCAL_ROLE_KEY);
+    return r && r !== ROLE.NONE && Object.values(ROLE).includes(r) ? r : ROLE.MANAGER;
+  } catch { return ROLE.MANAGER; }
+}
 
 export function roleFor(email) {
   if (!email) return ROLE.NONE;
@@ -87,6 +109,7 @@ export function roleFor(email) {
   if (testerEmails.includes(e)) return ROLE.TESTER;
   if (managerEmails.includes(e)) return ROLE.MANAGER;
   if (engineerEmails.includes(e)) return ROLE.ENGINEER;
+  if (salesEmails.includes(e)) return ROLE.SALES;
   return ROLE.FLOOR;
 }
 
@@ -125,10 +148,11 @@ export const Auth = {
 
     if (!fb) {
       // LOCAL MODE. There is no auth to enforce and no second device to
-      // protect against, so the single user on this machine is the manager.
+      // protect against, so the single user on this machine is the manager
+      // (or the role this tab was told to be looked at as: localRole).
       // The UI says so plainly rather than implying a login happened.
       this.mode = 'local';
-      this.role = ROLE.MANAGER;
+      this._setRole(localRole());
       this.user = null;
       onChange({ role: this.role, email: null, mode: 'local' });
       return 'local';
@@ -324,6 +348,14 @@ export const Auth = {
   get isTester() { return this.role === ROLE.TESTER; },
   get isEngineer() { return this.role === ROLE.ENGINEER; },
   get isFloor() { return this.role === ROLE.FLOOR; },
+  /** Reads the whole board and changes none of it. */
+  get isSales() { return this.role === ROLE.SALES; },
+  /**
+   * Who reads the whole board, every view of it: a manager, a tester, sales.
+   * What is DRAWN to be read asks this; every control that changes anything
+   * asks isManager.
+   */
+  get seesBoard() { return this.isManager || this.role === ROLE.SALES; },
   /** The reference pages: vessel codes, parts. Managers, testers and engineers. */
   get isStaff() { return this.isManager || this.role === ROLE.ENGINEER; },
   /** Who may make a part correction. Same set: drafting is who notices them. */
