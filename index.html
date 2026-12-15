@@ -416,17 +416,18 @@
     <div id="warnings"></div>
 
     <section id="tabEdit">
-      <div class="view-bar">
-        <span class="vb-group">
-        <button class="mini manager-only" id="completePastDue">Complete past due…</button>
+      <div class="view-bar has-menu">
+        <span class="vb-group" id="editOptions">
+        <button class="mini manager-only" id="completePastDue" data-shuts>Complete past due…</button>
         <span class="held-note">Latest board not yet loaded</span>
         <button class="mini" id="collapseAll">Collapse all</button>
         <button class="mini on" id="partOrders" aria-pressed="true" title="Orders for numbered parts - glands, rope kits, a head rest - on the board, the Gantt and the sheet, or held back. Units are never touched.">Part orders</button>
         </span>
         <span class="vb-group vb-end">
         <span class="hint" id="boardCount"></span>
-        <button class="mini quiet manager-only" id="recentChanges">Activity log</button>
-        <button class="mini quiet sees-board" id="historyEdit" data-lane="production">History</button>
+        <button class="mini quiet manager-only" id="recentChanges" data-to-menu data-shuts>Activity log</button>
+        <button class="mini quiet sees-board" id="historyEdit" data-lane="production" data-to-menu data-shuts>History</button>
+        <button class="mini vb-more" id="editMore" aria-expanded="false" aria-controls="editOptions">Options</button>
         </span>
       </div>
       <div id="board"></div>
@@ -472,7 +473,7 @@
         <button class="mini" id="ganttCapacity" aria-pressed="true">Capacity</button>
         <button class="mini" id="ganttAll" aria-pressed="false">Show everything</button>
         <button class="mini" id="ganttKey" aria-expanded="false" aria-controls="ganttKeyPanel">Key</button>
-        <button class="mini manager-only" id="capacitySettings">Capacity settings</button>
+        <button class="mini manager-only" id="capacitySettings" data-shuts>Capacity settings</button>
         <span class="held-note">Latest board not yet loaded</span>
         </span>
         <span class="vb-group vb-end">

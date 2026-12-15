@@ -321,14 +321,70 @@ function fitHeight(chart, dock) {
   chart.style.setProperty('--g-lead', `${Math.max(0, Math.round(chart.getBoundingClientRect().top - bar))}px`);
   settle(chart);
 }
-function settle(chart) {
-  const box = chart.getBoundingClientRect();
+// Under the strip that says the board is in test mode, when it is.
+const underStrip = (chart) => parseFloat(getComputedStyle(chart).getPropertyValue('--test-h')) || 0;
+// How much further the page goes before the chart docks: its bar at the top,
+// or its foot at the window's.
+function toDock(chart) {
   const bar = (docks.get(chart) ?? chart).getBoundingClientRect().top;
-  const top = parseFloat(getComputedStyle(chart).getPropertyValue('--test-h')) || 0;
-  // Only a chart with more than its box holds: its scrollbar's gutter is kept
-  // meanwhile, so the chart does not shift sideways when it docks.
-  chart.classList.toggle('is-below', chart.scrollHeight > chart.clientHeight
-    && box.bottom > innerHeight + 1 && bar > top + 1);
+  return Math.min(bar - underStrip(chart), chart.getBoundingClientRect().bottom - innerHeight);
+}
+function settle(chart) {
+  // Only a chart with more than its box holds back (style.css: a swipe on a touch screen).
+  chart.classList.toggle('is-below', chart.scrollHeight > chart.clientHeight && toDock(chart) > 1);
+}
+
+// ---- the wheel, over the chart ------------------------------------------------
+// The browser gives a turn of the wheel to one scroller, the page or the chart,
+// and keeps to it until the pointer moves: at the end of one the wheel stopped
+// dead, however far the other had to go. Over the chart the two are scrolled
+// here, as one: down, the page until the chart docks, then the chart, then the
+// page beneath it; up, the chart to its top, then the page (the page first
+// while the chart is not yet up). A turn the browser began elsewhere is the
+// browser's, on the page; once the page is at its end, the chart takes the
+// rest. Sideways, with Shift, or with Ctrl (zoom), the wheel is the browser's.
+const heading = new WeakMap();    // a scroller, and where its glide is going
+const from = (el) => {
+  const h = heading.get(el);
+  return h && performance.now() < h.until ? h.to : el.scrollTop;
+};
+function glide(el, top, smooth) {
+  heading.set(el, { to: top, until: smooth ? performance.now() + 450 : 0 });
+  el.scrollTo({ top, behavior: smooth ? 'smooth' : 'instant' });
+}
+function onWheel(e) {
+  const chart = e.currentTarget;
+  if (e.ctrlKey || e.shiftKey || !e.deltaY || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+  const cMax = chart.scrollHeight - chart.clientHeight;
+  if (cMax < 1) return;
+  const page = document.scrollingElement;
+  const pMax = page.scrollHeight - page.clientHeight;
+  const unit = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? chart.clientHeight : 1;
+  const dy = e.deltaY * unit;
+  // A notch of a wheel glides, as the browser's own does; a touchpad's many
+  // small steps are followed as they come.
+  const smooth = Math.abs(dy) >= 50 && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (!e.cancelable) {
+    if (dy > 0 ? page.scrollTop < pMax - 1 : page.scrollTop > 1) return;
+    glide(chart, Math.max(0, Math.min(cMax, from(chart) + dy)), smooth);
+    return;
+  }
+  e.preventDefault();
+  if (e.deltaX) chart.scrollLeft += e.deltaX * unit;
+  const dock = page.scrollTop + toDock(chart);
+  const was = new Map([[page, from(page)], [chart, from(chart)]]);
+  const to = new Map(was);
+  const legs = dy > 0 ? [[page, Math.min(dock, pMax)], [chart, cMax], [page, pMax]]
+    : to.get(page) >= dock - 1 ? [[chart, 0], [page, 0]] : [[page, 0], [chart, 0]];
+  let rest = dy;
+  for (const [el, end] of legs) {
+    const at = to.get(el);
+    const step = dy > 0 ? Math.min(rest, Math.max(0, end - at)) : Math.max(rest, Math.min(0, end - at));
+    to.set(el, at + step);
+    rest -= step;
+    if (Math.abs(rest) < 0.5) break;
+  }
+  for (const [el, top] of to) if (Math.abs(top - was.get(el)) >= 0.5) glide(el, top, smooth);
 }
 /** Fit the chart in a host again, once what is above it has changed (its count). */
 export function fitGantt(host) {
@@ -431,6 +487,7 @@ export function renderGantt(host, jobs, opts = {}) {
   frame.append(chart);
   host.append(frame);
   fitHeight(chart, dock);
+  chart.addEventListener('wheel', onWheel, { passive: false });
 
   // The names at the left gain an edge once the chart can slide under them.
   const edge = () => chart.classList.toggle('is-scrolled', chart.scrollLeft > 0);

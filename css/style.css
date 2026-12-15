@@ -1105,7 +1105,9 @@ body.role-floor:not(.parts-page) .bd { grid-template-columns: minmax(0, 1fr); }
 @media screen and (max-width: 760px) {
   .bd { grid-template-columns: minmax(0, 1fr); min-height: 0; }
   .bd-main { padding: 12px 12px 48px; }
-  .view-head { display: flex; align-items: center; gap: 2px; margin: 0 0 8px -10px; }
+  .view-head { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; }
+  /* The views' menu: a button, outlined as the bar's are. */
+  .view-head .cog { border: 1px solid var(--border2); }
   .view-head h2 { font-size: var(--fs-lg); line-height: 1.25; }
   .bd-side {
     position: fixed; top: 0; bottom: 0; left: 0; z-index: 60; width: min(288px, 86vw); max-height: none;
@@ -1712,9 +1714,11 @@ button.linkish:disabled { opacity: .5; cursor: default; }
   overflow: auto; overscroll-behavior-x: contain;
   max-height: max(240px, calc(100dvh - var(--test-h, 0px) - var(--g-lead, 0px)));
 }
-/* Until the box is all in view, or its bar up at the top, a swipe on it scrolls
-   the page and not the chart (gantt.js settle). */
-.gantt.is-below { overflow-y: hidden; scrollbar-gutter: stable; }
+/* On a touch screen, until the box is all in view or its bar is up at the top,
+   a swipe on it scrolls the page and not the chart (gantt.js settle). A wheel
+   is shared between the two by gantt.js, so a mouse's chart keeps its
+   scrollbar, and the fade beside it stays where it is. */
+@media (any-pointer: coarse) { .gantt.is-below { overflow-y: hidden; } }
 /* Nothing under the chart, so the page scrolls exactly as far as puts its bar at the top. */
 @media screen { .bd-main:has(> #tabGantt:not(.offstage)) { padding-bottom: 0; } }
 
@@ -2659,8 +2663,9 @@ body.role-sales .sk-side > :is(hr, .sk-key) { display: none; }
   .bd .view-bar .vb-group { display: contents; }
   .bd .view-bar > *, .bd .view-bar .vb-group > * { flex: none; }
   .bd .view-bar .hint { order: -1; }
-  /* The Gantt's: the count, and Options, which opens the rest as a grid of
-     buttons under it, over the chart, in place of a strip to swipe along. */
+  /* The Gantt's and Current orders': the count, and Options, which opens the
+     rest as a grid of buttons under it, over what is below, in place of a
+     strip to swipe along. */
   .bd .view-bar.has-menu {
     position: relative; z-index: 30; overflow: visible; -webkit-mask-image: none; mask-image: none;
   }

@@ -1304,8 +1304,49 @@ async function publish(rows) {
  * the controls is behind a media query, so the class it toggles does nothing
  * at a width where they are already visible.
  */
+/**
+ * On a phone a view's options fold into one menu beside its count (style.css):
+ * Options opens them under it, over what is below, and a press elsewhere or
+ * Escape shuts it. A choice made in it leaves it open; what opens a panel or a
+ * dialog of its own (data-shuts) shuts it. What sits with the count on a wide
+ * screen (data-to-menu) joins the menu on a phone, after the rest.
+ * @returns {(open: boolean) => void} open or shut the menu
+ */
+const PHONE = matchMedia('screen and (max-width: 760px)');
+function wireBarMenu(bar) {
+  const btn = bar.querySelector('.vb-more');
+  const menu = $(btn.getAttribute('aria-controls'));
+  const isOpen = () => bar.classList.contains('is-open');
+  const show = (open) => {
+    bar.classList.toggle('is-open', open);
+    btn.setAttribute('aria-expanded', String(open));
+    btn.classList.toggle('on', open);
+  };
+  btn.addEventListener('click', () => show(!isOpen()));
+  menu.addEventListener('click', (e) => { if (e.target instanceof Element && e.target.closest('[data-shuts]')) show(false); });
+  document.addEventListener('pointerdown', (e) => {
+    if (!isOpen() || !(e.target instanceof Element) || btn.contains(e.target) || menu.contains(e.target)) return;
+    show(false);
+  }, true);
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !isOpen()) return;
+    show(false);
+    btn.focus();
+  });
+  const movers = [...bar.querySelectorAll('[data-to-menu]')];
+  const fit = () => {
+    show(false);
+    for (const b of movers) if (PHONE.matches) menu.append(b); else btn.before(b);
+  };
+  PHONE.addEventListener('change', fit);
+  if (PHONE.matches) fit();
+  return show;
+}
+
 /** Collapse all / expand all. Its own function because the floor path wires it too. */
 function wireCollapseAll() {
+  // The Current orders bar's menu, on a phone: the floor's has these two in it.
+  wireBarMenu($('editMore').closest('.view-bar'));
   // It acts on what is in the board's place: the board's categories, or
   // History's while History is open (collapse.js).
   $('collapseAll').addEventListener('click', () => {
@@ -1398,28 +1439,9 @@ function wireControls() {
   }
   ganttToggle('ganttCapacity', 'capacity');
   ganttToggle('ganttAll', 'all');
-  // On a phone the options fold into one menu beside the count (style.css): it
-  // opens under its button, over the chart, and shuts on a press elsewhere or
-  // Escape. A choice made in it leaves it open; what opens a panel of its own
-  // shuts it first.
+  // On a phone the options fold into one menu beside the count.
   const moreBtn = $('ganttMore');
-  const moreBar = moreBtn.closest('.view-bar');
-  const showMore = (open) => {
-    moreBar.classList.toggle('is-open', open);
-    moreBtn.setAttribute('aria-expanded', String(open));
-    moreBtn.classList.toggle('on', open);
-  };
-  moreBtn.addEventListener('click', () => showMore(!moreBar.classList.contains('is-open')));
-  document.addEventListener('pointerdown', (e) => {
-    if (!moreBar.classList.contains('is-open') || !(e.target instanceof Element) || e.target.closest('#ganttMore, #ganttOptions')) return;
-    showMore(false);
-  }, true);
-  document.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || !moreBar.classList.contains('is-open')) return;
-    showMore(false);
-    moreBtn.focus();
-  });
-  $('capacitySettings').addEventListener('click', () => showMore(false));
+  const showMore = wireBarMenu(moreBtn.closest('.view-bar'));
   // The key opens under its button, and shuts on a press elsewhere or Escape.
   // It sits outside the bar, which would cut it off. On a phone its button is
   // in the menu, which it shuts; it opens under the menu's button instead.
