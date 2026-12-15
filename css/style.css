@@ -1765,6 +1765,8 @@ button.linkish:disabled { opacity: .5; cursor: default; }
 }
 .g-card-head { display: flex; align-items: center; min-height: 48px; box-shadow: inset 0 -2px 0 var(--red); }
 .g-card.is-collapsed .g-card-head { box-shadow: none; }
+.g-card { --g-line: var(--red); }
+.g-card.is-collapsed { --g-line: transparent; }
 .g-cat {
   position: sticky; left: 0; z-index: 3;
   display: flex; align-items: center; gap: 10px; min-height: 48px;
@@ -1809,6 +1811,27 @@ button.g-cat { cursor: pointer; }
 .gantt.is-scrolled .g-body .g-label { box-shadow: inset 1px 0 0 var(--border), inset -1px 0 0 var(--border); }
 .gantt.is-scrolled .g-cat { box-shadow: inset 1px 0 0 var(--border); }
 .gantt.is-scrolled .g-head .g-label { box-shadow: inset -1px 0 0 var(--border); }
+
+/* Scrolled, the names are the card's left edge. The card's own rounded corners
+   have slid away, so the names draw them, over the card's top and bottom lines
+   that would otherwise run on square past a round corner of their own. */
+.gantt.is-scrolled .g-cat, .gantt.is-scrolled .g-body > .g-row:last-child > .g-label { border-radius: 0; }
+.gantt.is-scrolled :where(.g-cat, .g-body > .g-row:last-child > .g-label)::before {
+  content: ''; position: absolute; left: 0; z-index: 1; width: var(--radius-lg); pointer-events: none;
+  --arc: transparent calc(var(--radius-lg) - 1.25px), var(--border) calc(var(--radius-lg) - .75px),
+    var(--border) calc(var(--radius-lg) - .25px), var(--ground) calc(var(--radius-lg) + .25px);
+  background: radial-gradient(circle at 100% 100%, var(--arc)) top left / var(--radius-lg) var(--radius-lg) no-repeat;
+}
+.gantt.is-scrolled .g-cat::before { top: -1px; bottom: 0; }
+.gantt.is-scrolled .g-card.is-collapsed .g-cat::before {
+  bottom: -1px;
+  background: radial-gradient(circle at 100% 100%, var(--arc)) top left / var(--radius-lg) var(--radius-lg) no-repeat,
+    radial-gradient(circle at 100% 0, var(--arc)) bottom left / var(--radius-lg) var(--radius-lg) no-repeat;
+}
+.gantt.is-scrolled .g-body > .g-row:last-child > .g-label::before {
+  bottom: -1px; height: var(--radius-lg);
+  background: radial-gradient(circle at 100% 0, var(--arc)) bottom left / var(--radius-lg) var(--radius-lg) no-repeat;
+}
 
 /* The track. position:relative is what every bar is placed against. */
 .g-track { position: relative; }
@@ -1976,10 +1999,12 @@ button.g-cat { cursor: pointer; }
 /* What a range holds each week, on its own line: the count, in amber at its
    limit and red past it. The name gives way before the count does. */
 .g-card-head.has-load { display: grid; grid-template-columns: var(--g-label) minmax(0, 1fr); }
-.g-card-head.has-load .g-cat { width: 100%; min-width: 0; overflow: hidden; background: var(--surface); }
+.g-card-head.has-load .g-cat { width: 100%; min-width: 0; background: var(--surface); box-shadow: inset 0 -2px 0 var(--g-line); }
 .g-card-head.has-load .g-cat h2 { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .g-card-head.has-load .g-cat .n { flex: none; }
-.gantt.is-scrolled .g-card-head.has-load .g-cat { box-shadow: inset 1px 0 0 var(--border), inset -1px 0 0 var(--border); }
+.gantt.is-scrolled .g-card-head.has-load .g-cat {
+  box-shadow: inset 1px 0 0 var(--border), inset -1px 0 0 var(--border), inset 0 -2px 0 var(--g-line);
+}
 .g-load { position: relative; min-height: 28px; }
 .g-load-cell {
   position: absolute; top: 50%; height: 24px; margin-top: -12px; box-sizing: border-box;
@@ -2052,6 +2077,20 @@ button.g-cat { cursor: pointer; }
 }
 
 /* ---- More beyond the box: that edge faded, softly blurred (gantt.js wireEdges) ---- */
+/* Beside the names, each line that slides under them is faded by the names
+   themselves, so a category's title over nothing that scrolls is left whole.
+   With no names at the left the box's own edge is faded instead. */
+.gantt.is-scrolled .g-label { overflow: clip; overflow-clip-margin: 28px; }
+.gantt.is-scrolled :where(.g-label, .g-card-head.has-load .g-cat)::after {
+  content: ''; position: absolute; top: 0; bottom: 0; left: 100%; width: 28px; pointer-events: none;
+  background: linear-gradient(to right, var(--g-fade), transparent);
+  -webkit-mask-image: linear-gradient(to right, #000, transparent); mask-image: linear-gradient(to right, #000, transparent);
+  -webkit-backdrop-filter: blur(1.5px); backdrop-filter: blur(1.5px);
+}
+/* Below the months, whose names stay put; and clear of the red line under an open title. */
+.gantt.is-scrolled :is(.g-head, .g-scale-row) > .g-label::after { top: 24px; }
+.gantt.is-scrolled .g-card:not(.is-collapsed) .g-card-head.has-load .g-cat::after { bottom: 2px; }
+@media screen and (max-width: 760px) { .gantt.is-weeks.is-scrolled .g-label::after { content: none; } }
 .gantt { isolation: isolate; }
 .g-frame { position: relative; --g-fade: color-mix(in srgb, var(--ground) 72%, transparent); }
 .g-edge {

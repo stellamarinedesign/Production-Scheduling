@@ -478,7 +478,10 @@ function scrollToWeek(chart, k) {
 // ---- the edges ------------------------------------------------------------------
 // Where more of the chart lies past its box, that edge is faded, softly
 // blurred, so a week or a row cut off reads as more to scroll to and not as
-// the end. Beside the names and under the scale, which stay put.
+// the end. Under the scale, which stays put. Beside the names each line fades
+// itself (style.css), so a title over nothing that scrolls is left whole; with
+// no names at the left (by week, capacity off, or on a phone) the box's left
+// edge is faded here, below the scale and its months.
 let edgeWatch = null;
 function wireEdges(frame, chart) {
   edgeWatch?.disconnect();
@@ -498,11 +501,11 @@ function wireEdges(frame, chart) {
     const right = chart.offsetWidth - chart.clientWidth;      // the scrollbars
     const bottom = chart.offsetHeight - chart.clientHeight;
     const place = (e, at) => { for (const [k, v] of Object.entries(at)) e.style[k] = `${v}px`; };
-    place(edges.left, { left: beside, top: 0, bottom });
+    place(edges.left, { left: 0, top: under, bottom });
     place(edges.right, { right, top: 0, bottom });
     place(edges.top, { top: under, left: 0, right });
     place(edges.bottom, { bottom, left: 0, right });
-    edges.left.classList.toggle('is-on', chart.scrollLeft > 1);
+    edges.left.classList.toggle('is-on', !beside && chart.scrollLeft > 1);
     edges.right.classList.toggle('is-on', chart.scrollLeft < chart.scrollWidth - chart.clientWidth - 1);
     edges.top.classList.toggle('is-on', chart.scrollTop > 1);
     edges.bottom.classList.toggle('is-on', chart.scrollTop < chart.scrollHeight - chart.clientHeight - 1);
