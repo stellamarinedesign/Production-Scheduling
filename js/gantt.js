@@ -308,18 +308,39 @@ function showPane({ r, row, bar, chart, canvas, content }) {
 }
 
 // ---- the chart's height -----------------------------------------------------
-// The chart scrolls inside its own box, both ways, so its month scale can stay
-// at the top and its names at the left. The box runs to the foot of the window
-// from where it starts, and no shorter than a useful chart.
-function fitHeight(chart) {
-  const top = chart.getBoundingClientRect().top + window.scrollY;
-  if (Number.isFinite(top)) chart.style.setProperty('--g-top', `${Math.round(top)}px`);
+// The chart scrolls inside its own box, both ways, so its scale stays at the
+// top and its names at the left. The box is as tall as the window under the bar
+// it docks beneath (the view's own, with the count and the options), so the
+// page scrolls what is above that bar away and the chart has the rest of the
+// screen. Until the box is all in view, or its bar is up at the top, the page
+// scrolls and the chart does not: a swipe on the chart brings it up first.
+const docks = new WeakMap();      // a chart, and the bar it docks beneath
+function fitHeight(chart, dock) {
+  if (dock) docks.set(chart, dock);
+  const bar = (docks.get(chart) ?? chart).getBoundingClientRect().top;
+  chart.style.setProperty('--g-lead', `${Math.max(0, Math.round(chart.getBoundingClientRect().top - bar))}px`);
+  settle(chart);
+}
+function settle(chart) {
+  const box = chart.getBoundingClientRect();
+  const bar = (docks.get(chart) ?? chart).getBoundingClientRect().top;
+  const top = parseFloat(getComputedStyle(chart).getPropertyValue('--test-h')) || 0;
+  // Only a chart with more than its box holds: its scrollbar's gutter is kept
+  // meanwhile, so the chart does not shift sideways when it docks.
+  chart.classList.toggle('is-below', chart.scrollHeight > chart.clientHeight
+    && box.bottom > innerHeight + 1 && bar > top + 1);
+}
+/** Fit the chart in a host again, once what is above it has changed (its count). */
+export function fitGantt(host) {
+  for (const c of host.querySelectorAll('.gantt')) fitHeight(c);
 }
 let resizeWired = false;
 function wireResize() {
   if (resizeWired) return;
   resizeWired = true;
   addEventListener('resize', () => { for (const c of document.querySelectorAll('.gantt')) fitHeight(c); }, { passive: true });
+  // At most once a frame; it reads two boxes.
+  addEventListener('scroll', () => { for (const c of document.querySelectorAll('.gantt')) settle(c); }, { passive: true });
 }
 
 /**
@@ -337,6 +358,8 @@ function wireResize() {
  * @param {(row)=>Node|null} opts.paneFor  the order's pane content; a bar or a
  *   tile with none is not pressable
  * @param {boolean} opts.partChips      mark part orders, as the board does
+ * @param {Element|null} opts.dock      the bar the chart's box docks beneath:
+ *   the box is as tall as the window under it. None: as tall as the window.
  * @param {object|null} opts.capacity   the stored capacity settings: what each
  *   week holds against its limits, and the days the workshop is shut. Null
  *   draws neither.
@@ -346,7 +369,7 @@ export function renderGantt(host, jobs, opts = {}) {
   // rest of the collapsed state already lives. This module still only draws.
   const {
     mode = 'rows', pxPerDay = null, paneFor = null, partChips = false,
-    isCollapsed = () => false, onToggleCategory = null, toToday = true, capacity = null,
+    isCollapsed = () => false, onToggleCategory = null, toToday = true, capacity = null, dock = null,
   } = opts;
   wirePane();
   wireResize();
@@ -407,7 +430,7 @@ export function renderGantt(host, jobs, opts = {}) {
   chart.append(canvas);
   frame.append(chart);
   host.append(frame);
-  fitHeight(chart);
+  fitHeight(chart, dock);
 
   // The names at the left gain an edge once the chart can slide under them.
   const edge = () => chart.classList.toggle('is-scrolled', chart.scrollLeft > 0);

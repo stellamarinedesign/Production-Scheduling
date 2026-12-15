@@ -462,8 +462,8 @@
     </section>
 
     <section id="tabGantt" class="offstage">
-      <div class="view-bar">
-        <span class="vb-group">
+      <div class="view-bar has-menu">
+        <span class="vb-group" id="ganttOptions">
         <span class="vb-seg" role="group" aria-label="Layout">
         <button class="mini" id="ganttByCategory" aria-pressed="true">By category</button>
         <button class="mini" id="ganttByWeek" aria-pressed="false">By week</button>
@@ -477,6 +477,7 @@
         </span>
         <span class="vb-group vb-end">
         <span class="hint" id="ganttCount"></span>
+        <button class="mini vb-more" id="ganttMore" aria-expanded="false" aria-controls="ganttOptions">Options</button>
         </span>
       </div>
       <div class="g-key" id="ganttKeyPanel" role="region" aria-label="Key" hidden></div>

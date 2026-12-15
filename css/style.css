@@ -1699,8 +1699,9 @@ button.linkish:disabled { opacity: .5; cursor: default; }
    One bar per production order, in the board's category cards. The chart
    scrolls inside its own box, both ways: the scale stays at the top and the
    names at the left, and below a few pixels a day it scrolls sideways rather
-   than squeeze (gantt.js MIN_PX_PER_DAY). The box runs to the foot of the
-   window from where it starts (--g-top, set by gantt.js).
+   than squeeze (gantt.js MIN_PX_PER_DAY). The box is as tall as the window
+   under the view's bar (--g-lead, set by gantt.js): the page scrolls the rest
+   away and the chart has the screen.
    ============================================================ */
 .gantt {
   --g-label: 264px; --g-row: 32px; --g-bar-h: 20px;
@@ -1709,8 +1710,13 @@ button.linkish:disabled { opacity: .5; cursor: default; }
   --g-bar-text: var(--text);
   position: relative; font-size: 14px;
   overflow: auto; overscroll-behavior-x: contain;
-  max-height: max(360px, calc(100dvh - var(--g-top, 240px) - 16px));
+  max-height: max(240px, calc(100dvh - var(--test-h, 0px) - var(--g-lead, 0px)));
 }
+/* Until the box is all in view, or its bar up at the top, a swipe on it scrolls
+   the page and not the chart (gantt.js settle). */
+.gantt.is-below { overflow-y: hidden; scrollbar-gutter: stable; }
+/* Nothing under the chart, so the page scrolls exactly as far as puts its bar at the top. */
+@media screen { .bd-main:has(> #tabGantt:not(.offstage)) { padding-bottom: 0; } }
 
 /* The names, then at least so many pixels a day, or exactly so many in the
    everything-view; a wider screen shares the room out. */
@@ -1944,6 +1950,8 @@ button.g-cat { cursor: pointer; }
 .view-bar .spacer { margin-left: auto; }
 .view-bar .hint { font-size: var(--fs-sm); color: var(--text3); }
 .view-bar .mini:disabled { opacity: .4; cursor: default; border-color: var(--border); }
+/* The menu the options fold into on a phone; with room, they are all in the bar. */
+.view-bar .vb-more { display: none; }
 
 /* ==========================================================================
    CAPACITY, AND THE GANTT BY WEEK
@@ -2651,6 +2659,26 @@ body.role-sales .sk-side > :is(hr, .sk-key) { display: none; }
   .bd .view-bar .vb-group { display: contents; }
   .bd .view-bar > *, .bd .view-bar .vb-group > * { flex: none; }
   .bd .view-bar .hint { order: -1; }
+  /* The Gantt's: the count, and Options, which opens the rest as a grid of
+     buttons under it, over the chart, in place of a strip to swipe along. */
+  .bd .view-bar.has-menu {
+    position: relative; z-index: 30; overflow: visible; -webkit-mask-image: none; mask-image: none;
+  }
+  .bd .view-bar.has-menu > .vb-end { display: flex; flex: 1 1 auto; min-width: 0; align-items: center; gap: 10px; }
+  .bd .view-bar.has-menu .hint { flex: 1 1 auto; min-width: 0; white-space: normal; }
+  .bd .view-bar.has-menu .vb-more { display: inline-flex; min-height: 44px; }
+  .bd .view-bar.has-menu > .vb-group:not(.vb-end) { display: none; }
+  .bd .view-bar.has-menu.is-open > .vb-group:not(.vb-end) {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;
+    position: absolute; top: calc(100% + 6px); right: 12px; width: min(calc(100% - 24px), 360px);
+    box-sizing: border-box; padding: 12px;
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-panel);
+    transform-origin: top right; transition: opacity var(--dur) var(--ease-out), transform var(--dur) var(--ease-out);
+  }
+  @starting-style { .bd .view-bar.has-menu.is-open > .vb-group:not(.vb-end) { opacity: 0; transform: scale(.97); } }
+  .bd .view-bar.has-menu.is-open .mini { min-height: 44px; justify-content: center; }
+  .bd .view-bar.has-menu.is-open .vb-seg { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .bd .view-bar.has-menu.is-open .held-note { grid-column: 1 / -1; }
 }
 
 /* A ROW BECOMES A CARD, AND ITS BUTTONS FOLD AWAY.

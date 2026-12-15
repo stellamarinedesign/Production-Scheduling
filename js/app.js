@@ -36,7 +36,7 @@ import { loadLatestFirst, saveLatestFirst, byLatestChange } from './history-orde
 import { Store, packRows, unpackRows, isNewerImport } from './store.js';
 import { renderPrint, fitWarehouse, renderWatermakers, measure, fitToPage, fitHorizon, pageRule,
          WAREHOUSE_PAPER, renderLanePrint, fitLaneToPage } from './print.js';
-import { renderGantt, closePane as closeGanttPane, dueMark, ganttKey } from './gantt.js';
+import { renderGantt, closePane as closeGanttPane, dueMark, ganttKey, fitGantt } from './gantt.js';
 import { openCapacitySettings } from './capacity-view.js';
 import { balanceColumns } from './print.js';
 import { openItemHistory, logImportChanges, wireChangeRow } from './item-history.js';
@@ -1398,17 +1398,42 @@ function wireControls() {
   }
   ganttToggle('ganttCapacity', 'capacity');
   ganttToggle('ganttAll', 'all');
+  // On a phone the options fold into one menu beside the count (style.css): it
+  // opens under its button, over the chart, and shuts on a press elsewhere or
+  // Escape. A choice made in it leaves it open; what opens a panel of its own
+  // shuts it first.
+  const moreBtn = $('ganttMore');
+  const moreBar = moreBtn.closest('.view-bar');
+  const showMore = (open) => {
+    moreBar.classList.toggle('is-open', open);
+    moreBtn.setAttribute('aria-expanded', String(open));
+    moreBtn.classList.toggle('on', open);
+  };
+  moreBtn.addEventListener('click', () => showMore(!moreBar.classList.contains('is-open')));
+  document.addEventListener('pointerdown', (e) => {
+    if (!moreBar.classList.contains('is-open') || !(e.target instanceof Element) || e.target.closest('#ganttMore, #ganttOptions')) return;
+    showMore(false);
+  }, true);
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !moreBar.classList.contains('is-open')) return;
+    showMore(false);
+    moreBtn.focus();
+  });
+  $('capacitySettings').addEventListener('click', () => showMore(false));
   // The key opens under its button, and shuts on a press elsewhere or Escape.
-  // It sits outside the bar, which scrolls sideways on a phone and would cut it off.
+  // It sits outside the bar, which would cut it off. On a phone its button is
+  // in the menu, which it shuts; it opens under the menu's button instead.
   const keyBtn = $('ganttKey');
   const keyBox = $('ganttKeyPanel');
+  const keyAt = () => (keyBtn.getClientRects().length ? keyBtn : moreBtn);
   const showKey = (open) => {
     keyBox.hidden = !open;
     keyBtn.setAttribute('aria-expanded', String(open));
     keyBtn.classList.toggle('on', open);
     if (!open) return;
+    showMore(false);
     const at = keyBox.offsetParent?.getBoundingClientRect() ?? { left: 0, top: 0, width: innerWidth };
-    const b = keyBtn.getBoundingClientRect();
+    const b = keyAt().getBoundingClientRect();
     keyBox.style.top = `${Math.round(b.bottom - at.top + 6)}px`;
     keyBox.style.left = `${Math.round(Math.max(0, Math.min(b.left - at.left, at.width - keyBox.offsetWidth)))}px`;
   };
@@ -1420,7 +1445,7 @@ function wireControls() {
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape' || keyBox.hidden) return;
     showKey(false);
-    keyBtn.focus();
+    keyAt().focus();
   });
   // Every category on the chart shut, or every one open, as on the board.
   $('ganttCollapseAll').addEventListener('click', () => {
@@ -2389,6 +2414,8 @@ function renderGanttView({ arriving = false } = {}) {
   // it on the orders list — the two are read for different reasons.
   const g = renderGantt($('gantt'), jobs, {
     asOf: today(),
+    // The chart has the window under its bar, once the page is scrolled to it.
+    dock: $('tabGantt').querySelector('.view-bar'),
     mode: weeks ? 'weeks' : 'rows',
     pxPerDay: all ? 8 : null,
     capacity: capacity ? (state.settings.capacity ?? {}) : null,
@@ -2417,6 +2444,8 @@ function renderGanttView({ arriving = false } = {}) {
     + (g.overdue ? ` · ${g.overdue} past due` : '')
     + (g.dueThisWeek ? ` · ${g.dueThisWeek} due this week` : '')
     + (done ? ` · ${done} completed` : '');
+  // On a phone the count can take a second line, and the chart's box fits under it.
+  fitGantt($('gantt'));
 }
 
 /** The limits and closures are every manager's: saved to the shared settings, and redrawn. */
