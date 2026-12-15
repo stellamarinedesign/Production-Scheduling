@@ -45,6 +45,20 @@ export const shortSpan = (s, e, asOf) =>
   (utc(s) === utc(e) ? shortDay(s, asOf) : `${shortDay(s, asOf)} – ${shortDay(e, asOf)}`);
 
 /**
+ * How an open order stands against its end date: 'late' once the date has
+ * passed, 'week' while it is today or later in asOf's Monday-to-Sunday week,
+ * and '' otherwise. Past due is asked first, so an order is never both: one
+ * due on Monday is past due from Tuesday. The chart's bars and the orders
+ * list's Due dates are marked by this one rule.
+ */
+export function dueMark(job, asOf = todayDate()) {
+  const e = toDateOnly(job?.end_date ?? job?.due_date);
+  if (!e || job?.completed) return '';
+  if (utc(e) < utc(asOf)) return 'late';
+  return utc(e) < utc(addDays(weekStart(asOf), 7)) ? 'week' : '';
+}
+
+/**
  * Pack rows into lanes so a category can occupy fewer lines.
  *
  * Greedy by start date: each job takes the first lane whose last job has
@@ -135,19 +149,18 @@ export function ganttLayout(jobs, { asOf = todayDate(), scaleFromAll = false } =
 
   let overdue = 0;
   let dueThisWeek = 0;
-  const nextMonday = addDays(weekStart(asOf), 7);
   const byCat = new Map(CATEGORY_ORDER.map((c) => [c, []]));
   for (const { job, s, e } of dated) {
     // PAST DUE AS THE BOARD COUNTS IT: the end date has passed and the order is
     // still open, stock builds included. The board's "20 past due" and the
     // chart's count were two numbers for one thing while the chart left stock
     // out (Pete, 10 Dec 2026). Stock is still drawn as stock, dashed.
-    const isOverdue = utc(e) < utc(asOf) && !job.completed;
+    const mark = dueMark(job, asOf);
+    const isOverdue = mark === 'late';
     if (isOverdue) overdue += 1;
     // DUE THIS WEEK: still open, and the end date is today or later in the
-    // Monday-to-Sunday week of asOf. Past due is asked first, so an order is
-    // never both: one due on Monday is past due from Tuesday.
-    const isDueWeek = !isOverdue && !job.completed && utc(e) < utc(nextMonday);
+    // Monday-to-Sunday week of asOf (dueMark, above).
+    const isDueWeek = mark === 'week';
     if (isDueWeek) dueThisWeek += 1;
 
     // +1 so a same-day job still has width; every bar covers whole days.

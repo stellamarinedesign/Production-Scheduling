@@ -36,7 +36,7 @@ import { loadLatestFirst, saveLatestFirst, byLatestChange } from './history-orde
 import { Store, packRows, unpackRows, isNewerImport } from './store.js';
 import { renderPrint, fitWarehouse, renderWatermakers, measure, fitToPage, fitHorizon, pageRule,
          WAREHOUSE_PAPER, renderLanePrint, fitLaneToPage } from './print.js';
-import { renderGantt, closePane as closeGanttPane } from './gantt.js';
+import { renderGantt, closePane as closeGanttPane, dueMark } from './gantt.js';
 import { renderCapacity, renderCalendar, openCapacitySettings, countWords } from './capacity-view.js';
 import { balanceColumns } from './print.js';
 import { openItemHistory, logImportChanges, wireChangeRow } from './item-history.js';
@@ -2197,7 +2197,12 @@ function jobRow(j, { full = false, open = openRows.has(j.prod_no), onToggle = nu
   // When the order was entered in the ERP: the manager's, never printed.
   if (sees) row.append(createdCell(j));
 
-  row.append(el('span', `due${j.is_stock ? ' stock' : ''}`, j.due_display));
+  // The Due date in red once it has passed and in amber while it falls in this
+  // week, by the rule the Gantt marks its bars with (Pete, 15 Dec 2026).
+  const mark = dueMark(j, today());
+  const due = el('span', `due${j.is_stock ? ' stock' : ''}${mark === 'late' ? ' is-late' : mark === 'week' ? ' is-due-week' : ''}`, j.due_display);
+  if (mark) due.title = mark === 'late' ? 'Past due' : 'Due this week';
+  row.append(due);
   // Status only in the full-width block, and only for who reads the whole
   // board. That it was set by hand is the manager's to know.
   if (full && sees) {

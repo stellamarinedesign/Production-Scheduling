@@ -107,9 +107,10 @@ export const PRODUCT_TEMPLATE = [
   ['STL', '{code} Launcher'],
   ['SBL', 'Boarding Ladder {code}'],
   // The four-point dog mechanism is ordered apart from its door; under the
-  // door's wording the sheet named it as a door. Above SWD, which it also
-  // begins with.
-  ['SWD4PD', '4 Point Dog Mechanism {code}'],
+  // door's wording the sheet named it as a door. The inventory calls it a dog
+  // mechanism; the board says Door Mechanism, which reads plainer here (Pete,
+  // 15 Dec 2026). Above SWD, which it also begins with.
+  ['SWD4PD', '4 Point Door Mechanism {code}'],
   ['SWD', 'Watertight Door {code}'],
   ['SHC', 'Helm Seat Box {code}'],
   ['SRL', '{code}'],
