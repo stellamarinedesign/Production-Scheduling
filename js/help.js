@@ -15,7 +15,8 @@
 // EACH READER, WHAT THEY CAN DO (Pete, 27 Nov 2026): a section's `who`, or a
 // topic's own, names the roles whose pages have what it describes. A topic
 // with neither is for everyone. A tester reads as a manager; an admin reads
-// every topic.
+// every topic. Sales is named only where the topic is about something read:
+// a column, a toggle of the view. Never where it is about a control that edits.
 //
 // NO REAL CODES OR CUSTOMER NAMES. This file ships to anyone who opens the app.
 
@@ -287,9 +288,10 @@ export const HELP = [
         admin: true,
         a: [
           'In the hub, by an admin: Accounts, Add person, then a role in the '
-          + 'production board\'s column - manager, engineer, floor or tester. They sign in '
+          + 'production board\'s column - manager, engineer, sales, floor or tester. They sign in '
           + 'with the temporary password shown once and press Change password under the '
           + 'cog to make it theirs. A tester has the manager view, always in test mode. '
+          + 'Sales reads the board and the part list, and changes nothing. '
           + 'The list is the one place a role lives, the security rules read it too, and an '
           + 'account nobody listed can sign in and see nothing.',
           'An admin sees, under the cog, the way to the hub\'s Accounts, the role of '
@@ -382,7 +384,7 @@ export const HELP = [
       },
       {
         q: 'What does the Part orders toggle do?',
-        who: ['manager', 'floor'],
+        who: ['manager', 'sales', 'floor'],
         a: [
           'Current orders, next to Collapse all. A part order is a production order '
           + 'for a numbered part rather than a unit - a gland, a bung, a rope kit, a '
@@ -404,7 +406,7 @@ export const HELP = [
       },
       {
         q: 'What is the Hull column?',
-        who: ['manager', 'floor'],
+        who: ['manager', 'sales', 'floor'],
         a: [
           'The hull the unit is for, on the page only - never on the printed '
           + 'sheets. It is read from the ERP\'s order text where the admin wrote it '
@@ -480,7 +482,7 @@ export const HELP = [
       },
       {
         q: 'What is a stock build?',
-        who: ['manager', 'floor'],
+        who: ['manager', 'sales', 'floor'],
         a: [
           'Work with no customer behind it. Its dates are set once and never revised, so a '
           + 'passed date says nothing about whether it is done — which is why stock starts '

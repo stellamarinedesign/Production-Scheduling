@@ -15,8 +15,10 @@
 // cannot say, the orders completed this week, the managers' browsers count and
 // write beside the jobs (`done`, floor-board.js).
 //
-// FOR THE PEOPLE WHO HAVE THE BOARD: managers, testers and the floor. An
-// engineer's account has no board, so no card (null).
+// FOR THE PEOPLE WHO HAVE THE BOARD: managers, testers, sales and the floor.
+// An engineer's account has no board, so no card (null). Sales has the
+// manager's card less its two jobs: the lines, the chart and the meter are
+// all read, and Import and Print board are not theirs.
 //
 // NEXT DUE is by the board's own due date, soonest first. Stock builds have
 // none (they print STOCK) and are not orders anybody is waiting on. One past
@@ -27,7 +29,7 @@ import { toDateOnly, toISO, today } from './transform.js';
 
 const BOARD = '/Production-Scheduling/';
 const SHOWN = 3;                                     // what the hub draws
-const FOR = ['manager', 'tester', 'floor'];
+const FOR = ['manager', 'tester', 'sales', 'floor'];
 // A manager's two jobs, each opened over the hub's front page at that job
 // (hub-job.js). A tester's too: theirs stay in test mode. The floor has none.
 const JOBS_FOR = ['manager', 'tester'];
@@ -38,8 +40,8 @@ const JOBS = [
 // THE CHART, on a manager's tile and a tester's (Pete's go, 10 Dec 2026, after
 // trying it on the hub): the orders due each day of this week as bars, today
 // marked. The hub draws it (its js/chart.js); the card sends the numbers, from
-// what it has read. The floor keeps its three lines.
-const CHART_FOR = ['manager', 'tester'];
+// what it has read. The floor keeps its three lines. Sales reads the chart too.
+const CHART_FOR = ['manager', 'tester', 'sales'];
 // Its meter goes where it goes, under it.
 const METER_TITLE = 'Completed this week';
 const DAY_MS = 86400000;

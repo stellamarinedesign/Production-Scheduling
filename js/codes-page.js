@@ -17,7 +17,7 @@ import { Store, unpackRows } from './store.js';
 import { resolveDisplays, boatRows, modelOptions, itemFacts, factsFromStore,
          factsAreStale, setBuilders, upgradeCodeMap } from './vessel-codes.js';
 import { classify } from './rules.js';
-import { Auth, ROLE, setManagers, setEngineers, setMasters, setTesters } from './auth.js';
+import { Auth, ROLE, setManagers, setEngineers, setMasters, setTesters, setSales } from './auth.js';
 import { signInForm, focusSignIn, readAccess, watchRole, hubDownCard } from './sign-in.js';
 import { showTestMode, carryFlag, prefs } from './test-mode.js';
 import { VERSION } from './version.js';
@@ -139,6 +139,7 @@ const comeBack = takePlace();
   setEngineers(access.engineers);
   setMasters(access.masters);
   setTesters(access.testers);
+  setSales(access.sales);
   const role = Auth.refreshRole();
   // Drawn for this role; drawn again if Hubinator changes it (sign-in.js).
   if (Auth.mode === 'firebase' && first.email) watchRole(first.email, access);

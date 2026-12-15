@@ -578,7 +578,7 @@ export const Store = {
   },
 
   async loadAccess() {
-    if (this.mode === 'local') return { managers: ['*'], engineers: [], floor: [], masters: [], testers: [] };
+    if (this.mode === 'local') return { managers: ['*'], engineers: [], sales: [], floor: [], masters: [], testers: [] };
     const { doc } = this._fs;
     const snap = await this._read(doc(this._db, 'settings', 'access'), 'doc');
     if (snap.exists()) return markLoaded(normaliseAccess(snap.data()));
@@ -849,19 +849,19 @@ export const Store = {
   },
 
   /**
-   * All five lists, from the Settings cog. The rules let only a master write
+   * All six lists, from the Settings cog. The rules let only a master write
    * this. Lists that did not come from the server are not written over what it
    * has (see access.js), and neither are lists with no manager in them: the
    * rules would let that through, and nobody could edit the board after it.
    */
   async saveAccess(lists) {
     if (!isLoaded(lists)) throw Object.assign(new Error('access lists that were not loaded'), { code: 'not-loaded' });
-    const { managers, engineers, floor, masters, testers } = lists;
+    const { managers, engineers, sales = [], floor, masters, testers } = lists;
     if (!managers.length) throw Object.assign(new Error('access lists with no manager'), { code: 'no-manager' });
     if (this.mode === 'local') return;
     const { doc, setDoc } = this._fs;
     await setDoc(doc(this._db, 'settings', 'access'),
-      { managers, engineers, floor, masters, testers, updatedAt: new Date().toISOString() }, { merge: true });
+      { managers, engineers, sales, floor, masters, testers, updatedAt: new Date().toISOString() }, { merge: true });
   },
 
   /**

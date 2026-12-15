@@ -8,7 +8,7 @@
 // Everything that decides is in parts.js; this draws and wires.
 
 import { Store } from './store.js';
-import { Auth, ROLE, setManagers, setEngineers, setMasters, setTesters, tidyEmail } from './auth.js';
+import { Auth, ROLE, setManagers, setEngineers, setMasters, setTesters, setSales, tidyEmail } from './auth.js';
 import { standing } from './access.js';
 import { signInForm, focusSignIn, readAccess, notListed, watchRole, hubDownCard } from './sign-in.js';
 import { VERSION } from './version.js';
@@ -167,6 +167,7 @@ const comeBack = takePlace();
   setEngineers(access.engineers);
   setMasters(access.masters);
   setTesters(access.testers);
+  setSales(access.sales);
   role = Auth.refreshRole();
   who = first.email ?? null;
   // Drawn for this role; drawn again if Hubinator changes it (sign-in.js).
@@ -312,10 +313,12 @@ function present() {
   document.body.classList.toggle('role-floor', role === ROLE.FLOOR);
   document.body.classList.toggle('role-engineer', role === ROLE.ENGINEER);
   document.body.classList.toggle('role-manager', Auth.isManager);
+  // Sales reads the list as the floor does: no corrections, no import.
+  document.body.classList.toggle('role-sales', role === ROLE.SALES);
   const whoami = $('whoami');
   whoami.textContent = Auth.mode === 'local' ? 'Local mode' : (who ?? '');
   $('storeMode').textContent = Store.mode !== 'firestore' ? 'Saved on this device only'
-    : role === ROLE.FLOOR ? 'Read-only' : 'Saved for everyone';
+    : role === ROLE.FLOOR || role === ROLE.SALES ? 'Read-only' : 'Saved for everyone';
   $('storeMode').style.color = Store.mode === 'firestore' ? '' : 'var(--red-bright)';
   if (presented) return;
   presented = true;

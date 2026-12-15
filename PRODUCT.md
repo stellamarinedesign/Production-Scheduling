@@ -36,6 +36,9 @@ cannot use is not drawn.
 - **The floor.** Everyone else who signs in, mostly on phones in the workshop.
   - Read the current orders and look parts up, read-only.
   - Read the printed sheets on the wall more often than the screen.
+- **Sales.** Work at a desk.
+  - Read the whole board as the manager reads it: current orders, the Gantt, internal
+    jobs, time and materials, and History. Look parts up. Change nothing.
 - **The admin.** Gives people their roles in the hub; the board links there.
 
 ## Product Purpose

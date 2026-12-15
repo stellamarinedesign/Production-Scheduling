@@ -1,9 +1,11 @@
 // access.js - the accounts and their roles, as data.
 //
-// One document, settings/access, holds five lists of addresses: managers,
-// engineers, floor, testers, and masters. The first four are the roles, one
-// address in at most one of them (an address in none reads nothing: the rules
-// see to that; a tester has the manager view and is always in test mode). The
+// One document, settings/access, holds six lists of addresses: managers,
+// engineers, sales, floor, testers, and masters. The first five are the roles,
+// one address in at most one of them (an address in none reads nothing: the
+// rules see to that; a tester has the manager view and is always in test mode;
+// sales reads what a manager reads and changes nothing). A document written
+// before there was a sales list has none, which reads as an empty one. The
 // Firestore rules read the lists directly, so they must stay flat arrays.
 // MASTERS is not a role: a master is whichever role they are, and additionally
 // the only one who may change the lists, never for their own account.
@@ -13,21 +15,22 @@
 
 import { tidyEmail } from './auth.js';
 
-export const ROLES = ['manager', 'engineer', 'floor', 'tester'];
-export const ROLE_LABEL = { manager: 'Manager', engineer: 'Engineer', floor: 'Floor', tester: 'Tester' };
+export const ROLES = ['manager', 'engineer', 'sales', 'floor', 'tester'];
+export const ROLE_LABEL = { manager: 'Manager', engineer: 'Engineer', sales: 'Sales', floor: 'Floor', tester: 'Tester' };
 export const ROLE_WORDS = {
   manager: 'the board, imports and corrections',
   engineer: 'vessel codes and parts, with corrections; never the board',
+  sales: 'the board and the part list, read-only',
   floor: 'current orders and the part list, read-only',
   tester: 'the manager view, always in test mode',
 };
 
-const LISTS = ['managers', 'engineers', 'floor', 'testers', 'masters'];
-const ROLE_LIST = { manager: 'managers', engineer: 'engineers', floor: 'floor', tester: 'testers' };
+const LISTS = ['managers', 'engineers', 'sales', 'floor', 'testers', 'masters'];
+const ROLE_LIST = { manager: 'managers', engineer: 'engineers', sales: 'sales', floor: 'floor', tester: 'testers' };
 
 const tidyList = (xs) => [...new Set((Array.isArray(xs) ? xs : []).map(tidyEmail).filter(Boolean))];
 
-// NOTHING IS SAVED FROM LISTS THAT WERE NOT LOADED. The five are written
+// NOTHING IS SAVED FROM LISTS THAT WERE NOT LOADED. The six are written
 // together, so a save built on lists that failed to load would take everybody
 // off, masters included. The lists the server gave carry a mark, the functions
 // here hand it on to the lists they make from them, and Store.saveAccess
@@ -37,7 +40,7 @@ export const markLoaded = (lists) => Object.defineProperty(lists, LOADED, { valu
 export const isLoaded = (lists) => lists?.[LOADED] === true;
 
 /**
- * The document as the app holds it: five tidy, de-duplicated lists. With no
+ * The document as the app holds it: six tidy, de-duplicated lists. With no
  * masters, the first manager listed is the master - the same default the
  * rules apply - so the document can be claimed and then handed on from the
  * app without anyone touching the console.
@@ -96,12 +99,13 @@ export function standing(access, email) {
   return e && ROLES.some((r) => access[ROLE_LIST[r]]?.includes(e)) ? 'listed' : 'unlisted';
 }
 
-/** The role an address has: tester, manager, engineer, or floor. Testers first, as auth.js reads it. */
+/** The role an address has: tester, manager, engineer, sales, or floor. Testers first, as auth.js reads it. */
 export function roleOf(access, email) {
   const e = tidyEmail(email);
   if (access?.testers?.includes(e)) return 'tester';
   if (access?.managers?.includes(e)) return 'manager';
   if (access?.engineers?.includes(e)) return 'engineer';
+  if (access?.sales?.includes(e)) return 'sales';
   return 'floor';
 }
 
@@ -121,8 +125,8 @@ export const placeOf = (access, email) => `${standing(access, email)}:${roleOf(a
  */
 export function accountRows(access) {
   const a = normaliseAccess(access);
-  const all = [...new Set([...a.managers, ...a.engineers, ...a.floor, ...a.testers, ...a.masters])];
-  const rank = { manager: 0, engineer: 1, floor: 2, tester: 3 };
+  const all = [...new Set([...a.managers, ...a.engineers, ...a.sales, ...a.floor, ...a.testers, ...a.masters])];
+  const rank = { manager: 0, engineer: 1, sales: 2, floor: 3, tester: 4 };
   return all
     .map((email) => ({ email, role: roleOf(a, email), master: a.masters.includes(email) }))
     .sort((x, y) => Number(y.master) - Number(x.master) || rank[x.role] - rank[y.role] || x.email.localeCompare(y.email));

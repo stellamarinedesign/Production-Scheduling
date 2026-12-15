@@ -6,10 +6,11 @@ rules_version = '2';
 // settings/access document, which these rules read.
 //
 // THE MODEL. An account counts only if a master listed it. Every read needs a
-// LISTED account - a manager, an engineer, a floor or a tester address in
-// settings/access - so a Firebase user that nobody listed reads nothing,
-// which is what makes it safe for the app to create users (sign-up on in the
-// console). Writes need a manager, or an engineer for part corrections. The
+// LISTED account - a manager, an engineer, a sales, a floor or a tester
+// address in settings/access - so a Firebase user that nobody listed reads
+// nothing, which is what makes it safe for the app to create users (sign-up
+// on in the console). Writes need a manager, or an engineer for part
+// corrections; sales, like the floor, only reads. The
 // access document itself is written only by a master, except the first time,
 // when nothing exists yet and whoever is setting up claims it.
 
@@ -35,7 +36,8 @@ service cloud.firestore {
     // A tester reads like anyone listed and writes nothing: the app keeps a
     // tester's changes in the browser, and no write rule below names them.
     function tester()   { return signedIn() && onList('testers'); }
-    function listed()   { return signedIn() && (onList('managers') || onList('engineers') || onList('floor') || onList('testers')); }
+    // Sales reads as anyone listed does, and no write rule below names the list.
+    function listed()   { return signedIn() && (onList('managers') || onList('engineers') || onList('sales') || onList('floor') || onList('testers')); }
 
     // MASTERS are not a role: a master is whatever role they are, and the
     // only one who may change the lists. With no masters list, or an empty
