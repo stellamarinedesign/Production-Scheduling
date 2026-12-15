@@ -87,7 +87,7 @@ export function packLanes(rows, { gapDays = 1 } = {}) {
  *
  * @param {Array} jobs      board jobs (hidden ones should already be gone)
  * @param {{asOf}} opts     defaults to today; drives the "now" marker
- * @returns {{start, end, totalDays, todayPct, groups, months, weeks, overdue}}
+ * @returns {{start, end, totalDays, todayPct, groups, months, weeks, overdue, dueThisWeek}}
  */
 export function ganttLayout(jobs, { asOf = todayDate(), scaleFromAll = false } = {}) {
   const dated = jobs
@@ -97,7 +97,7 @@ export function ganttLayout(jobs, { asOf = todayDate(), scaleFromAll = false } =
   const undatedRows = jobs.filter((j) => !(toDateOnly(j.start_date) && toDateOnly(j.end_date ?? j.due_date)));
   const undated = undatedRows.length;
   if (!dated.length) {
-    return { start: null, end: null, totalDays: 0, todayPct: null, groups: [], months: [], weeks: [], overdue: 0, undated, undatedRows, unscheduled: [] };
+    return { start: null, end: null, totalDays: 0, todayPct: null, groups: [], months: [], weeks: [], overdue: 0, dueThisWeek: 0, undated, undatedRows, unscheduled: [] };
   }
 
   // THE WINDOW IS SET BY COMMITTED WORK, NOT BY EVERY BAR.
@@ -134,6 +134,8 @@ export function ganttLayout(jobs, { asOf = todayDate(), scaleFromAll = false } =
   const pct = (d) => (daysBetween(start, d) / totalDays) * 100;
 
   let overdue = 0;
+  let dueThisWeek = 0;
+  const nextMonday = addDays(weekStart(asOf), 7);
   const byCat = new Map(CATEGORY_ORDER.map((c) => [c, []]));
   for (const { job, s, e } of dated) {
     // PAST DUE AS THE BOARD COUNTS IT: the end date has passed and the order is
@@ -142,6 +144,11 @@ export function ganttLayout(jobs, { asOf = todayDate(), scaleFromAll = false } =
     // out (Pete, 10 Dec 2026). Stock is still drawn as stock, dashed.
     const isOverdue = utc(e) < utc(asOf) && !job.completed;
     if (isOverdue) overdue += 1;
+    // DUE THIS WEEK: still open, and the end date is today or later in the
+    // Monday-to-Sunday week of asOf. Past due is asked first, so an order is
+    // never both: one due on Monday is past due from Tuesday.
+    const isDueWeek = !isOverdue && !job.completed && utc(e) < utc(nextMonday);
+    if (isDueWeek) dueThisWeek += 1;
 
     // +1 so a same-day job still has width; every bar covers whole days.
     const rawLeft = pct(s);
@@ -164,6 +171,7 @@ export function ganttLayout(jobs, { asOf = todayDate(), scaleFromAll = false } =
       clippedStart,
       clippedEnd,
       overdue: isOverdue,
+      dueWeek: isDueWeek,
       startsBeforeToday: utc(s) < utc(asOf),
     };
     if (byCat.has(job.category)) byCat.get(job.category).push(row);
@@ -225,7 +233,7 @@ export function ganttLayout(jobs, { asOf = todayDate(), scaleFromAll = false } =
     startDisplay: toAU(start), endDisplay: toAU(end),
     todayPct: pct(asOf),
     todayDisplay: toAU(asOf),
-    groups, months, weeks, overdue, undated, undatedRows,
+    groups, months, weeks, overdue, dueThisWeek, undated, undatedRows,
     rowCount: dated.length,
   };
 }
@@ -404,7 +412,7 @@ export function renderGantt(host, jobs, opts = {}) {
   const makeBar = (r, row, { showLabel }) => {
     // Finished work is not finished again, and opens nothing.
     const content = paneFor && !r.completed ? () => paneFor(r) : null;
-    const bar = el('div', `g-bar${r.overdue ? ' is-overdue' : ''}${r.is_stock ? ' is-stock' : ''}`
+    const bar = el('div', `g-bar${r.overdue ? ' is-overdue' : ''}${r.dueWeek ? ' is-due-week' : ''}${r.is_stock ? ' is-stock' : ''}`
       + `${r.completed ? ' is-done' : ''}`
       + `${r.clippedStart ? ' clip-start' : ''}${r.clippedEnd ? ' clip-end' : ''}`);
     bar.style.left = `${r.leftPct}%`;
@@ -414,6 +422,7 @@ export function renderGantt(host, jobs, opts = {}) {
       + `${r.is_stock ? '\nStock build — no committed date' : ''}`
       + `${r.completed ? '\nCompleted' : ''}`
       + `${r.overdue ? '\nPast due' : ''}`
+      + `${r.dueWeek ? '\nDue this week' : ''}`
       + `${r.clippedStart ? '\nStarts before this chart begins' : ''}`
       + `${r.clippedEnd ? '\nRuns past the end of this chart' : ''}`;
 
@@ -496,7 +505,7 @@ export function renderGantt(host, jobs, opts = {}) {
         });
       } else {
         for (const r of group.rows) {
-          const row = el('div', `g-row${r.overdue ? ' is-overdue' : ''}${r.is_stock ? ' is-stock' : ''}`
+          const row = el('div', `g-row${r.overdue ? ' is-overdue' : ''}${r.dueWeek ? ' is-due-week' : ''}${r.is_stock ? ' is-stock' : ''}`
             + `${r.completed ? ' is-done' : ''}`);
 
           const label = el('div', 'g-label');
