@@ -9,6 +9,8 @@
 
 import { CATEGORY_ORDER } from './rules.js';
 import { toDateOnly, toISO, toAU, today as todayDate, jobTitle } from './transform.js';
+import { capacityWeeks, isoWeek, LIMITED } from './capacity.js';
+import { loadCell, rangeClass, weekDates } from './capacity-view.js';
 
 // How far across the chart, in per cent, a bar may end and still have room for
 // its dates on the right.
@@ -56,44 +58,6 @@ export function dueMark(job, asOf = todayDate()) {
   if (!e || job?.completed) return '';
   if (utc(e) < utc(asOf)) return 'late';
   return utc(e) < utc(addDays(weekStart(asOf), 7)) ? 'week' : '';
-}
-
-/**
- * Pack rows into lanes so a category can occupy fewer lines.
- *
- * Greedy by start date: each job takes the first lane whose last job has
- * already finished, otherwise it opens a new one. Sorting by start first makes
- * this optimal — it uses the fewest lanes any arrangement could — which is the
- * standard interval-partitioning result, and the reason not to reach for
- * anything cleverer.
- *
- * `gapDays` keeps two bars that merely touch from reading as one continuous
- * block; a job ending Friday and the next starting Monday should still look
- * like two jobs.
- *
- * @returns {Array<Array<row>>} lanes, each a list of non-overlapping rows
- */
-export function packLanes(rows, { gapDays = 1 } = {}) {
-  const lanes = [];
-  const ends = [];   // last end date per lane, as a comparable ISO string
-
-  for (const r of [...rows].sort((a, b) =>
-    String(a.start_date).localeCompare(String(b.start_date))
-    || String(a.end_date).localeCompare(String(b.end_date)))) {
-    const s = toDateOnly(r.start_date);
-    let placed = false;
-    for (let i = 0; i < lanes.length; i++) {
-      const freeFrom = addDays(toDateOnly(ends[i]), gapDays);
-      if (utc(s) > utc(freeFrom)) {
-        lanes[i].push(r);
-        ends[i] = r.end_date;
-        placed = true;
-        break;
-      }
-    }
-    if (!placed) { lanes.push([r]); ends.push(r.end_date); }
-  }
-  return lanes;
 }
 
 /**
@@ -212,7 +176,7 @@ export function ganttLayout(jobs, { asOf = todayDate(), scaleFromAll = false } =
   const groups = CATEGORY_ORDER
     .map((category) => {
       const rows = (byCat.get(category) ?? []).filter((r) => !outside(r)).sort(byStart);
-      return { category, rows, lanes: packLanes(rows) };
+      return { category, rows };
     })
     .filter((g) => g.rows.length);
 
@@ -237,7 +201,9 @@ export function ganttLayout(jobs, { asOf = todayDate(), scaleFromAll = false } =
 
   // Weekly gridlines, each a Monday, with its day of the month for the scale.
   const weeks = [];
-  for (let d = start; utc(d) < utc(end); d = addDays(d, 7)) weeks.push({ leftPct: pct(d), date: toISO(d), day: d.d });
+  for (let d = start; utc(d) < utc(end); d = addDays(d, 7)) weeks.push({
+    leftPct: pct(d), date: toISO(d), day: d.d, monday: d, week: isoWeek(d).week, now: utc(d) === utc(weekStart(asOf)),
+  });
 
   const clipped = groups.flatMap((g) => g.rows).filter((r) => r.clippedStart || r.clippedEnd).length;
 
@@ -356,19 +322,28 @@ function wireResize() {
 /**
  * Draw the chart into a host element.
  *
+ * One chart, laid out two ways on one scale: the months, and the weeks by
+ * their numbers. By category, a bar to an order from its start to its end, in
+ * the board's category cards. By week, a tile to an order in the week it is
+ * due, the weeks side by side from this one, as the scheduler lays them out.
+ * Capacity is drawn over either, or not at all.
+ *
  * @param {Object} opts
- * @param {'rows'|'packed'} opts.mode   one bar per line, or lanes per category
+ * @param {'rows'|'weeks'} opts.mode   by category, or by week
  * @param {number|null} opts.pxPerDay   fixed scale (scrolls) instead of fitting
- * @param {(row)=>Node|null} opts.paneFor  the order's pane content; a bar with
- *   none is not pressable
+ * @param {(row)=>Node|null} opts.paneFor  the order's pane content; a bar or a
+ *   tile with none is not pressable
  * @param {boolean} opts.partChips      mark part orders, as the board does
+ * @param {object|null} opts.capacity   the stored capacity settings: what each
+ *   week holds against its limits, and the days the workshop is shut. Null
+ *   draws neither.
  */
 export function renderGantt(host, jobs, opts = {}) {
   // `isCollapsed` / `onToggleCategory` keep the persistence in app.js, where the
   // rest of the collapsed state already lives. This module still only draws.
   const {
     mode = 'rows', pxPerDay = null, paneFor = null, partChips = false,
-    isCollapsed = () => false, onToggleCategory = null, toToday = true,
+    isCollapsed = () => false, onToggleCategory = null, toToday = true, capacity = null,
   } = opts;
   wirePane();
   wireResize();
@@ -378,53 +353,200 @@ export function renderGantt(host, jobs, opts = {}) {
   // The pane's element goes with the old chart; which order it was is kept.
   if (pane) { const keep = openProd; dropPane(); openProd = keep; }
   host.textContent = '';
+  const asOf = opts.asOf ?? todayDate();
+  const weekly = mode === 'weeks';
   // A scrolling chart has no reason to narrow its window.
-  const g = ganttLayout(jobs, { ...opts, scaleFromAll: opts.scaleFromAll ?? Boolean(pxPerDay) });
+  const g = ganttLayout(jobs, { ...opts, asOf, scaleFromAll: opts.scaleFromAll ?? Boolean(pxPerDay) });
 
-  if (!g.groups.length) {
+  if (!weekly && !g.groups.length) {
     openProd = null;
     host.append(el('div', 'state', 'Nothing to chart — no job on the board has both a start and an end date.'));
     return g;
   }
 
-  const chart = el('div', `gantt${mode === 'packed' ? ' is-packed' : ''}${pxPerDay ? ' is-wide' : ''}`);
-  // The track is at least so many pixels a day; the everything-view is exactly
-  // so many, because a two-year span squeezed into one screen is a smear.
-  chart.style.setProperty('--g-days', String(g.totalDays));
-  chart.style.setProperty('--g-px', `${pxPerDay ?? MIN_PX_PER_DAY}px`);
-  chart.style.setProperty('--g-weeks', String(g.weeks.length));
+  const chart = el('div', `gantt${weekly ? ' is-weeks' : ''}${pxPerDay && !weekly ? ' is-wide' : ''}`);
   const canvas = el('div', 'g-canvas');
-  const onChart = g.todayPct != null && g.todayPct >= 0 && g.todayPct <= 100;
+  const pressables = new Map();
 
-  // --- the scale: months, each week's Monday, and today ---
-  const head = el('div', 'g-row g-head');
+  // A bar or a tile that opens its order beneath it. Finished work is not
+  // finished again, and opens nothing.
+  const pressable = (r, row, target, words, focus) => {
+    const content = paneFor && !r.completed ? () => paneFor(r) : null;
+    if (!content) return;
+    const toggle = () => {
+      if (openProd === r.prod_no && pane) { closePane(); return; }
+      const node = content();
+      if (!node) return;
+      showPane({ r, row, bar: target, chart, canvas, content: node });
+    };
+    target.classList.add('is-clickable');
+    target.tabIndex = 0;
+    target.setAttribute('role', 'button');
+    target.setAttribute('aria-expanded', 'false');
+    target.setAttribute('aria-label', words);
+    target.dataset.focus = focus;
+    target.addEventListener('click', toggle);
+    target.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      e.preventDefault();
+      toggle();
+    });
+    pressables.set(r.prod_no, { r, row, target, content });
+  };
+
+  const ctx = { jobs, chart, canvas, asOf, capacity, partChips, pressable };
+  const off = weekly
+    ? drawByWeek(ctx)
+    : drawByCategory(g, { ...ctx, pxPerDay, isCollapsed, onToggleCategory });
+
+  chart.append(canvas);
+  host.append(chart);
+  fitHeight(chart);
+
+  // The names at the left gain an edge once the chart can slide under them.
+  const edge = () => chart.classList.toggle('is-scrolled', chart.scrollLeft > 0);
+  chart.addEventListener('scroll', edge, { passive: true });
+
+  // A scrolling chart opens on today, not on the oldest job. The history is
+  // there to scroll back to; what the manager wants first is now and next.
+  // By week begins with this week, so it opens where it begins.
+  if (kept) {
+    chart.scrollLeft = kept.left;
+    chart.scrollTop = kept.top;
+  } else if (!weekly && g.todayPct != null && g.todayPct >= 0 && g.todayPct <= 100) {
+    // Once now, and again next frame for the case where the tab is still
+    // offstage and has no width yet.
+    if (!scrollToToday(chart)) requestAnimationFrame(() => { scrollToToday(chart); edge(); });
+  }
+  edge();
+
+  // The pane that was open stays open, under its order, while it is here.
+  if (openProd) {
+    const at = pressables.get(openProd);
+    const node = at?.content();
+    if (at && node) showPane({ r: at.r, row: at.row, bar: at.target, chart, canvas, content: node });
+    else openProd = null;
+  }
+
+  // What the chart cannot draw: dates wholly outside it, or none at all.
+  if (off.length) {
+    const box = el('section', 'g-unscheduled');
+    // Headed as a category card is: the name, then its count.
+    const head = el('div', 'g-unsched-head');
+    head.append(el('h2', null, 'Not on the chart'), el('span', 'n', String(off.length)));
+    box.append(head);
+    for (const r of off) {
+      const row = el('div', 'g-unsched-row');
+      row.append(el('span', 'g-prod', r.prod_no));
+      row.append(el('span', 'g-name', jobTitle(r)));
+      row.append(el('span', 'g-cat', r.category ?? ''));
+      row.append(el('span', 'g-when', r.span ?? 'No dates'));
+      box.append(row);
+    }
+    host.append(box);
+  }
+
+  return g;
+}
+
+/** Scroll a chart so today is on screen with a little history to its left. */
+function scrollToToday(chart) {
+  // Reading geometry forces layout, so the element really is scrollable by
+  // the time scrollLeft is assigned. Setting it inside a bare rAF ran
+  // before the new rows had their width and silently did nothing.
+  const max = chart.scrollWidth - chart.clientWidth;
+  if (max <= 0) return false;
+
+  // Measure where the marker actually is rather than deriving it: todayPct
+  // is a share of the TRACK, while scrollWidth also contains the frozen
+  // label column, so arithmetic on the two overshoots by the label width.
+  const line = chart.querySelector('.g-today');
+  if (!line) return false;
+  const label = chart.querySelector('.g-head .g-label')?.getBoundingClientRect().width ?? 0;
+  const into = (line.getBoundingClientRect().x - chart.getBoundingClientRect().x)
+    + chart.scrollLeft - label;
+
+  // Keep a little history on screen so today is not jammed against the edge.
+  const lead = Math.min(180, (chart.clientWidth - label) * 0.18);
+  chart.scrollLeft = Math.max(0, Math.min(max, into - lead));
+  return true;
+}
+
+// ---- THE SCALE --------------------------------------------------------------
+
+/**
+ * The scale at the top of the chart: the months, then each week by its ISO
+ * number, the one the scheduler's sheet writes, and this week's in today's
+ * red. By week each also says its dates, or that it is closed.
+ */
+function drawScale({ months, weeks, dates, shut }, cls) {
+  const head = el('div', cls);
   head.append(el('div', 'g-label'));
   const scale = el('div', 'g-scale');
-  for (const m of g.months) {
+  for (const x of shut) scale.append(shutBand(x, 'g-shut-head'));
+  for (const m of months) {
     const band = el('div', 'g-month', m.label);
     band.style.left = `${m.leftPct}%`;
     band.style.width = `${m.widthPct}%`;
     scale.append(band);
   }
-  for (const w of g.weeks) {
-    const day = el('span', 'g-day', String(w.day));
-    day.style.left = `${w.leftPct}%`;
-    scale.append(day);
-  }
-  if (onChart) {
-    const now = el('span', 'g-now', 'Today');
-    now.style.left = `${g.todayPct}%`;
-    now.title = g.todayDisplay;
-    scale.append(now);
+  for (const w of weeks) {
+    const n = el('span', `g-week${w.now ? ' is-now' : ''}${w.closed ? ' is-closed' : ''}`);
+    n.append(el('b', null, `W${w.week}`));
+    if (dates) n.append(el('span', 'g-week-dates', w.closed ? 'Closed' : w.dates));
+    n.title = `Week ${w.week}, ${w.dates}${w.closed ? ', closed' : ''}`;
+    if (w.now) n.setAttribute('aria-current', 'date');
+    n.style.left = `${w.leftPct}%`;
+    n.style.width = `${w.widthPct}%`;
+    scale.append(n);
   }
   head.append(scale);
-  canvas.append(head);
+  return head;
+}
 
-  const rowsByProd = new Map();
+/** The days the workshop is shut, as shares of a scale from `start` that runs `totalDays`. */
+function shutBands(closures, start, totalDays) {
+  return closures.map((c) => {
+    const l = Math.max(0, (daysBetween(start, toDateOnly(c.from)) / totalDays) * 100);
+    const r = Math.min(100, ((daysBetween(start, toDateOnly(c.to)) + 1) / totalDays) * 100);
+    return { l, w: r - l };
+  }).filter((x) => x.w > 0);
+}
 
-  const makeBar = (r, row, { showLabel }) => {
-    // Finished work is not finished again, and opens nothing.
-    const content = paneFor && !r.completed ? () => paneFor(r) : null;
+const shutBand = (x, cls) => {
+  const band = el('div', cls);
+  band.style.setProperty('--at', String(x.l));
+  band.style.setProperty('--w', String(x.w));
+  return band;
+};
+
+// ---- BY CATEGORY ------------------------------------------------------------
+
+function drawByCategory(g, {
+  jobs, chart, canvas, asOf, capacity, partChips, pressable, pxPerDay, isCollapsed, onToggleCategory,
+}) {
+  // The track is at least so many pixels a day; the everything-view is exactly
+  // so many, because a two-year span squeezed into one screen is a smear.
+  chart.style.setProperty('--g-days', String(g.totalDays));
+  chart.style.setProperty('--g-px', `${pxPerDay ?? MIN_PX_PER_DAY}px`);
+  chart.style.setProperty('--g-weeks', String(g.weeks.length));
+  const onChart = g.todayPct != null && g.todayPct >= 0 && g.todayPct <= 100;
+  const weekPct = (7 / g.totalDays) * 100;
+
+  // CAPACITY, when it is drawn: what each week from this one holds, on the head
+  // of each range with a limit, and the days the workshop is shut, through it all.
+  const cap = capacity ? capacityWeeks(jobs, capacity, { asOf, maxWeeks: 520 }) : null;
+  const capWeek = new Map((cap?.weeks ?? []).map((w) => [toISO(w.monday), w]));
+  const shut = cap ? shutBands(cap.settings.closures, g.start, g.totalDays) : [];
+
+  const weeks = g.weeks.map((w) => ({
+    ...w, widthPct: weekPct,
+    dates: weekDates({ monday: w.monday, friday: addDays(w.monday, 4) }),
+    closed: Boolean(capWeek.get(w.date)?.closed),
+  }));
+  canvas.append(drawScale({ months: g.months, weeks, dates: false, shut }, 'g-row g-head'));
+
+  const makeBar = (r, row) => {
     const bar = el('div', `g-bar${r.overdue ? ' is-overdue' : ''}${r.dueWeek ? ' is-due-week' : ''}${r.is_stock ? ' is-stock' : ''}`
       + `${r.completed ? ' is-done' : ''}`
       + `${r.clippedStart ? ' clip-start' : ''}${r.clippedEnd ? ' clip-end' : ''}`);
@@ -446,34 +568,14 @@ export function renderGantt(host, jobs, opts = {}) {
       fill.style.width = `${Math.min(100, r.progress * 100)}%`;
       bar.append(fill);
     }
-    if (showLabel) bar.append(el('span', 'g-bar-text', r.days >= 8 ? jobTitle(r) : ''));
-    if (content) {
-      const toggle = () => {
-        if (openProd === r.prod_no && pane) { closePane(); return; }
-        const node = content();
-        if (!node) return;
-        showPane({ r, row, bar, chart, canvas, content: node });
-      };
-      bar.classList.add('is-clickable');
-      bar.tabIndex = 0;
-      bar.setAttribute('role', 'button');
-      bar.setAttribute('aria-expanded', 'false');
-      bar.setAttribute('aria-label', `${r.prod_no}, ${jobTitle(r)}, ${r.span}`);
-      bar.dataset.focus = `bar:${r.prod_no}`;
-      bar.addEventListener('click', toggle);
-      bar.addEventListener('keydown', (e) => {
-        if (e.key !== 'Enter' && e.key !== ' ') return;
-        e.preventDefault();
-        toggle();
-      });
-      rowsByProd.set(r.prod_no, { r, row, bar, content });
-    }
+    bar.append(el('span', 'g-bar-text', r.days >= 8 ? jobTitle(r) : ''));
+    pressable(r, row, bar, `${r.prod_no}, ${jobTitle(r)}, ${r.span}`, `bar:${r.prod_no}`);
     return bar;
   };
 
   for (const group of g.groups) {
-    const shut = isCollapsed(group.category);
-    const card = el('section', `g-card${shut ? ' is-collapsed' : ''}`);
+    const shutCard = isCollapsed(group.category);
+    const card = el('section', `g-card${shutCard ? ' is-collapsed' : ''}`);
 
     // THE BOARD'S CATEGORY HEAD: a drawn caret, the name in Friz Quadrata, the
     // count beside it, and the red line under it while it is open. Its words
@@ -483,18 +585,35 @@ export function renderGantt(host, jobs, opts = {}) {
     if (onToggleCategory) {
       cat.type = 'button';
       cat.dataset.focus = `gantt:${group.category}`;
-      cat.setAttribute('aria-expanded', String(!shut));
+      cat.setAttribute('aria-expanded', String(!shutCard));
       cat.addEventListener('click', () => onToggleCategory(group.category));
     }
     cat.append(el('span', 'g-caret'), el('h2', null, group.category), el('span', 'n', String(group.rows.length)));
     headRow.append(cat);
+    // What the range holds each week, beside its name, open or shut: shut
+    // every one and the chart is the scheduler's capacity table on its side.
+    const range = cap ? LIMITED.find((x) => x.category === group.category) : null;
+    if (range) {
+      const load = el('div', 'g-load');
+      for (const w of weeks) {
+        const wk = capWeek.get(w.date);
+        if (!wk) continue;
+        const cell = loadCell(wk, range, cap.settings);
+        cell.style.left = `${w.leftPct}%`;
+        cell.style.width = `${weekPct}%`;
+        load.append(cell);
+      }
+      headRow.classList.add('has-load');
+      headRow.append(load);
+    }
     card.append(headRow);
 
-    if (!shut) {
+    if (!shutCard) {
       const body = el('div', 'g-body');
       // The week lines and today's line are drawn once for the card, under its
       // rows, and never over the names at the left.
       body.append(el('div', 'g-grid'));
+      for (const x of shut) body.append(shutBand(x, 'g-shut'));
       if (onChart) {
         const now = el('div', 'g-today');
         now.style.setProperty('--at', String(g.todayPct));
@@ -502,121 +621,143 @@ export function renderGantt(host, jobs, opts = {}) {
         body.append(now);
       }
 
-      if (mode === 'packed') {
-        // Every job in the category on as few lines as they fit on. Labels move
-        // into the bars, because a lane holds several jobs and the label column
-        // can only name one.
-        group.lanes.forEach((lane, i) => {
-          const row = el('div', 'g-row g-lane');
-          const label = el('div', 'g-label');
-          if (i === 0) label.append(el('span', 'g-name', `${group.lanes.length} lane${group.lanes.length > 1 ? 's' : ''}`));
-          row.append(label);
-          const track = el('div', 'g-track');
-          for (const r of lane) track.append(makeBar(r, row, { showLabel: true }));
-          row.append(track);
-          body.append(row);
-        });
-      } else {
-        for (const r of group.rows) {
-          const row = el('div', `g-row${r.overdue ? ' is-overdue' : ''}${r.dueWeek ? ' is-due-week' : ''}${r.is_stock ? ' is-stock' : ''}`
-            + `${r.completed ? ' is-done' : ''}`);
+      for (const r of group.rows) {
+        const row = el('div', `g-row${r.overdue ? ' is-overdue' : ''}${r.dueWeek ? ' is-due-week' : ''}${r.is_stock ? ' is-stock' : ''}`
+          + `${r.completed ? ' is-done' : ''}`);
 
-          const label = el('div', 'g-label');
-          label.append(el('span', 'g-prod', r.prod_no));
-          const name = el('span', 'g-name', jobTitle(r));
-          label.append(name);
-          if (partChips && r.part_order) label.append(el('span', 'part-chip', 'PART'));
-          label.title = `${r.prod_no} — ${jobTitle(r)}`;
-          row.append(label);
+        const label = el('div', 'g-label');
+        label.append(el('span', 'g-prod', r.prod_no));
+        label.append(el('span', 'g-name', jobTitle(r)));
+        if (partChips && r.part_order) label.append(el('span', 'part-chip', 'PART'));
+        label.title = `${r.prod_no} — ${jobTitle(r)}`;
+        row.append(label);
 
-          const track = el('div', 'g-track');
-          track.append(makeBar(r, row, { showLabel: true }));
+        const track = el('div', 'g-track');
+        track.append(makeBar(r, row));
 
-          // The dates sit outside the bar so a short job is still readable, on
-          // whichever side has room: past the right edge they widened the page.
-          const tag = el('div', 'g-dates', r.span);
-          if (r.leftPct + r.widthPct > DATES_FIT && r.leftPct > 100 - DATES_FIT) tag.style.right = `calc(${100 - r.leftPct}% + 4px)`;
-          else if (r.leftPct + r.widthPct > DATES_FIT) tag.hidden = true;
-          else tag.style.left = `calc(${r.leftPct + r.widthPct}% + 4px)`;
-          track.append(tag);
+        // The dates sit outside the bar so a short job is still readable, on
+        // whichever side has room: past the right edge they widened the page.
+        const tag = el('div', 'g-dates', r.span);
+        if (r.leftPct + r.widthPct > DATES_FIT && r.leftPct > 100 - DATES_FIT) tag.style.right = `calc(${100 - r.leftPct}% + 4px)`;
+        else if (r.leftPct + r.widthPct > DATES_FIT) tag.hidden = true;
+        else tag.style.left = `calc(${r.leftPct + r.widthPct}% + 4px)`;
+        track.append(tag);
 
-          row.append(track);
-          body.append(row);
-        }
+        row.append(track);
+        body.append(row);
       }
       card.append(body);
     }
     canvas.append(card);
   }
 
-  chart.append(canvas);
-  host.append(chart);
-  fitHeight(chart);
+  return [...g.unscheduled, ...g.undatedRows.map((r) => ({ ...r, span: null }))];
+}
 
-  // The names at the left gain an edge once bars can slide under them.
-  const edge = () => chart.classList.toggle('is-scrolled', chart.scrollLeft > 0);
-  chart.addEventListener('scroll', edge, { passive: true });
+// ---- BY WEEK ----------------------------------------------------------------
+// The scheduler's weekly layout on the chart's scale: no categories, a column
+// to a week from this one, and in it a tile to each order due that week. The
+// tile's stripe is its range; red and amber keep their meanings.
 
-  // A scrolling chart opens on today, not on the oldest job. The history is
-  // there to scroll back to; what the manager wants first is now and next.
-  // A little context to the left, so today is not jammed against the edge.
-  if (kept) {
-    chart.scrollLeft = kept.left;
-    chart.scrollTop = kept.top;
-  } else if (onChart) {
-    const scrollToToday = () => {
-      // Reading geometry forces layout, so the element really is scrollable by
-      // the time scrollLeft is assigned. Setting it inside a bare rAF ran
-      // before the new rows had their width and silently did nothing.
-      const max = chart.scrollWidth - chart.clientWidth;
-      if (max <= 0) return false;
+/** How wide a week is drawn by week: room for a tile, and five or more weeks on a desktop. */
+export const WEEK_PX = 140;
 
-      // Measure where the marker actually is rather than deriving it: todayPct
-      // is a share of the TRACK, while scrollWidth also contains the frozen
-      // label column, so arithmetic on the two overshoots by the label width.
-      const line = chart.querySelector('.g-today');
-      if (!line) return false;
-      const label = chart.querySelector('.g-head .g-label')?.getBoundingClientRect().width ?? 0;
-      const into = (line.getBoundingClientRect().x - chart.getBoundingClientRect().x)
-        + chart.scrollLeft - label;
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const rank = (c) => { const i = CATEGORY_ORDER.indexOf(c); return i < 0 ? CATEGORY_ORDER.length : i; };
+/** A week's tiles in the board's range order, then by the day each is due. */
+const byRange = (list) => [...list].sort((a, b) => rank(a.category) - rank(b.category)
+  || String(a.end_date ?? '').localeCompare(String(b.end_date ?? ''))
+  || String(a.prod_no).localeCompare(String(b.prod_no)));
 
-      // Keep a little history on screen so today is not jammed against the edge.
-      const lead = Math.min(180, (chart.clientWidth - label) * 0.18);
-      chart.scrollLeft = Math.max(0, Math.min(max, into - lead));
-      return true;
-    };
-    // Once now, and again next frame for the case where the tab is still
-    // offstage and has no width yet.
-    if (!scrollToToday()) requestAnimationFrame(() => { scrollToToday(); edge(); });
-  }
-  edge();
+function drawByWeek({ jobs, chart, canvas, asOf, capacity, partChips, pressable }) {
+  // The weeks as the scheduler counts them: from this one, to the last holding
+  // an order, a year at most; what ended before this week is set before them.
+  const lay = capacityWeeks(jobs, capacity, { asOf });
+  const n = lay.weeks.length;
+  chart.style.setProperty('--g-days', String(n * 7));
+  chart.style.setProperty('--g-px', `${WEEK_PX / 7}px`);
+  chart.style.setProperty('--g-weeks', String(n));
+  const at = (i) => (i / n) * 100;
 
-  // The pane that was open stays open, under its order, while it is here.
-  if (openProd) {
-    const at = rowsByProd.get(openProd);
-    const node = at?.content();
-    if (at && node) showPane({ r: at.r, row: at.row, bar: at.bar, chart, canvas, content: node });
-    else openProd = null;
-  }
+  let i = 0;
+  const months = lay.months.map((m) => {
+    const band = { label: `${MONTHS[m.m - 1]} ${String(m.y).slice(2)}`, leftPct: at(i), widthPct: at(m.weeks) };
+    i += m.weeks;
+    return band;
+  });
+  const weeks = lay.weeks.map((w, k) => ({
+    leftPct: at(k), widthPct: at(1), week: w.iso.week, now: w.thisWeek, dates: weekDates(w),
+    closed: Boolean(capacity) && w.closed,
+  }));
+  const shut = capacity ? shutBands(lay.settings.closures, lay.first, n * 7) : [];
 
-  // What the chart cannot draw: dates wholly outside it, or none at all.
-  const off = [...g.unscheduled, ...g.undatedRows.map((r) => ({ ...r, span: null }))];
-  if (off.length) {
-    const box = el('section', 'g-unscheduled');
-    // Headed as a category card is: the name, then its count.
-    const head = el('div', 'g-unsched-head');
-    head.append(el('h2', null, 'Not on the chart'), el('span', 'n', String(off.length)));
-    box.append(head);
-    for (const r of off) {
-      const row = el('div', 'g-unsched-row');
-      row.append(el('span', 'g-prod', r.prod_no));
-      row.append(el('span', 'g-name', jobTitle(r)));
-      row.append(el('span', 'g-cat', r.category ?? ''));
-      row.append(el('span', 'g-when', r.span ?? 'No dates'));
-      box.append(row);
+  // The head stays at the top: the scale, and under it what each limited
+  // range holds each week.
+  const top = el('div', 'g-head');
+  top.append(drawScale({ months, weeks, dates: true, shut }, 'g-row g-scale-row'));
+  if (capacity) {
+    for (const range of LIMITED) {
+      const row = el('div', 'g-row g-cap-row');
+      const name = el('div', 'g-label');
+      name.append(el('span', 'g-name', range.category));
+      const load = el('div', 'g-load');
+      lay.weeks.forEach((w, k) => {
+        const cell = loadCell(w, range, lay.settings);
+        cell.style.left = `${at(k)}%`;
+        cell.style.width = `${at(1)}%`;
+        load.append(cell);
+      });
+      row.append(name, load);
+      top.append(row);
     }
-    host.append(box);
   }
+  canvas.append(top);
 
-  return g;
+  const tile = (j) => {
+    const mark = dueMark(j, asOf);
+    const t = el('div', `g-tile ${rangeClass(j.category)}${mark === 'late' ? ' is-late' : mark === 'week' ? ' is-due-week' : ''}`
+      + `${j.is_stock ? ' is-stock' : ''}`);
+    t.append(el('b', 'gt-name', jobTitle(j)));
+    const cat = el('span', 'gt-cat', j.category ?? '');
+    if (partChips && j.part_order) cat.append(el('span', 'part-chip', 'PART'));
+    t.append(cat);
+    t.append(el('span', 'gt-line', [j.prod_no, j.hull].filter(Boolean).join(' · ')));
+    const who = [j.customer, j.customer_po ? `PO ${j.customer_po}` : ''].filter(Boolean).join(' · ');
+    if (who) t.append(el('span', 'gt-line', who));
+    const e = toDateOnly(j.end_date ?? j.due_date);
+    const day = e ? `${DAYS[new Date(utc(e)).getUTCDay()]} ${shortDay(e, asOf)}` : '';
+    const foot = el('span', 'gt-foot');
+    const due = el('span', 'gt-due', day);
+    if (mark) due.title = mark === 'late' ? 'Past due' : 'Due this week';
+    foot.append(due, el('span', 'gt-status', j.status ?? ''));
+    t.append(foot);
+    pressable(j, t, t, `${j.prod_no}, ${jobTitle(j)}, due ${day}`, `tile:${j.prod_no}`);
+    return t;
+  };
+
+  const body = el('div', 'g-wk-body');
+  body.append(el('div', 'g-grid'));
+  for (const x of shut) body.append(shutBand(x, 'g-shut'));
+  const row = el('div', 'g-row');
+  const before = el('div', 'g-label g-wk-before');
+  before.setAttribute('aria-label', 'Before this week');
+  const head = el('div', 'g-wk-head');
+  head.append(el('span', null, 'Before this week'), el('span', 'n', String(lay.earlier.jobs.length)));
+  before.append(head, ...byRange(lay.earlier.jobs).map(tile));
+  const cols = el('div', 'g-wk-cols');
+  cols.style.gridTemplateColumns = `repeat(${n}, minmax(0, 1fr))`;
+  for (const w of lay.weeks) {
+    const col = el('div', `g-wk-col${w.thisWeek ? ' is-now' : ''}`);
+    col.setAttribute('aria-label', `Week ${w.iso.week}, ${weekDates(w)}`);
+    col.append(...byRange(w.jobs).map(tile));
+    cols.append(col);
+  }
+  row.append(before, cols);
+  body.append(row);
+  canvas.append(body);
+
+  return [
+    ...lay.later.jobs.map((r) => ({ ...r, span: shortSpan(toDateOnly(r.start_date) ?? toDateOnly(r.end_date), toDateOnly(r.end_date), asOf) })),
+    ...lay.undated.map((r) => ({ ...r, span: null })),
+  ];
 }

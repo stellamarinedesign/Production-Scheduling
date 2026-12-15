@@ -1732,8 +1732,8 @@ button.linkish:disabled { opacity: .5; cursor: default; }
 .g-label .g-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .g-label .part-chip { flex: none; margin-left: 0; }
 
-/* The scale, at the top of the box on the page's ground: the months, each
-   week's Monday, and today. */
+/* The scale, at the top of the box on the page's ground: the months, and
+   each week by its number, this week's in today's red. */
 .g-head {
   position: sticky; top: 0; z-index: 6; min-height: 48px; padding: 0 1px;
   background: var(--ground); border-bottom: 1px solid var(--border); margin-bottom: 12px;
@@ -1746,15 +1746,13 @@ button.linkish:disabled { opacity: .5; cursor: default; }
   font-size: var(--fs-micro); font-weight: 700; letter-spacing: .1em; text-transform: uppercase;
   color: var(--text3); overflow: hidden; white-space: nowrap;
 }
-.g-day {
-  position: absolute; bottom: 5px; padding-left: 4px;
+.g-week {
+  position: absolute; bottom: 5px; z-index: 1; box-sizing: border-box; padding-left: 5px;
+  overflow: hidden; white-space: nowrap;
   font-size: var(--fs-micro); color: var(--text3); font-variant-numeric: tabular-nums;
 }
-.g-now {
-  position: absolute; bottom: 4px; z-index: 1; transform: translateX(-50%);
-  padding: 0 5px; background: var(--ground);
-  font-size: var(--fs-micro); font-weight: 700; letter-spacing: .06em; color: var(--red-text);
-}
+.g-week b { font-weight: 600; }
+.g-week.is-now b { color: var(--red-text); font-weight: 700; }
 
 /* EACH CATEGORY THE BOARD'S CARD: Shadow Grey on the ground, a hairline edge,
    11px corners, 16px apart; its head the board's, the name in Friz Quadrata
@@ -1876,9 +1874,6 @@ button.g-cat { cursor: pointer; }
   font-variant-numeric: tabular-nums; pointer-events: none;
 }
 
-/* Lanes: a lane holds several jobs, so the names are in the bars. */
-.gantt.is-packed .g-label .g-name { color: var(--text3); font-size: var(--fs-sm); font-weight: 400; }
-
 /* THE ORDER, beneath its bar: the board's row, opened, on a floating card.
    Nothing behind it is dimmed and nothing moves. */
 .g-pane {
@@ -1926,14 +1921,13 @@ button.g-cat { cursor: pointer; }
 .view-bar .mini:disabled { opacity: .4; cursor: default; border-color: var(--border); }
 
 /* ==========================================================================
-   CAPACITY AND CALENDAR
-   The weeks ahead, twice: what each holds against what it can, and the orders
-   themselves, a column to a week. Screen only.
+   CAPACITY, AND THE GANTT BY WEEK
+   One chart laid out two ways, and capacity drawn over either: what each week
+   holds against its limits, and the days the workshop is shut. Screen only.
    ========================================================================== */
-/* A product range's colour: the stripe on a card, the dot beside its name, and
-   nowhere else. The scheduler's own assignments, toned for each theme. Red,
-   amber and green keep the meanings they have on the rest of the board
-   (Pete, 15 Dec 2026). */
+/* A product range's colour: the stripe on a tile, and nowhere else. The
+   scheduler's own assignments, toned for each theme. Red, amber and green
+   keep the meanings they have on the rest of the board (Pete, 15 Dec 2026). */
 :root {
   --rg-launch: #c9743a; --rg-cylinder: #a6a6a6; --rg-ladder: #e8e6df; --rg-rotary: #70ad47;
   --rg-davit: #ffc000;  --rg-water: #5b9bd5;    --rg-wateracc: #b8d4f0;
@@ -1948,117 +1942,101 @@ button.g-cat { cursor: pointer; }
 .rg-ladder { --rg: var(--rg-ladder); }     .rg-rotary { --rg: var(--rg-rotary); }
 .rg-davit { --rg: var(--rg-davit); }       .rg-water { --rg: var(--rg-water); }
 .rg-wateracc { --rg: var(--rg-wateracc); } .rg-none { --rg: var(--border2); }
-.rg-dot {
-  display: inline-block; width: 10px; height: 10px; border-radius: 2px;
-  background: var(--rg); margin-right: 7px; vertical-align: -1px;
+
+/* By category or by week: one choice, its two buttons joined. */
+.vb-seg { display: inline-flex; }
+.vb-seg .mini { border-radius: 0; }
+.vb-seg .mini + .mini { margin-left: -1px; }
+.vb-seg .mini:first-child { border-radius: var(--radius) 0 0 var(--radius); }
+.vb-seg .mini:last-child { border-radius: 0 var(--radius) var(--radius) 0; }
+.vb-seg .mini[aria-pressed="true"] { z-index: 1; }
+
+/* The days the workshop is shut: hatched through the scale and the chart. */
+.g-shut-head, .g-shut, .g-load-cell.is-closed {
+  background-image: repeating-linear-gradient(135deg, var(--wash-2) 0 3px, transparent 3px 9px);
+}
+.g-shut-head {
+  position: absolute; bottom: 0; height: 24px; pointer-events: none;
+  left: calc(var(--at) * 1%); width: calc(var(--w) * 1%);
+}
+.g-shut {
+  position: absolute; top: 0; bottom: 0; z-index: 0; pointer-events: none;
+  left: calc(var(--g-label) + (100% - var(--g-label)) * var(--at) / 100);
+  width: calc((100% - var(--g-label)) * var(--w) / 100);
 }
 
-/* ---- Capacity: a week to a row ---- */
-.cap {
-  width: 100%; max-width: 1040px; border-collapse: collapse;
-  font-size: var(--fs-base); font-variant-numeric: tabular-nums;
+/* What a range holds each week, on its own line: the count, in amber at its
+   limit and red past it. The name gives way before the count does. */
+.g-card-head.has-load { display: grid; grid-template-columns: var(--g-label) minmax(0, 1fr); }
+.g-card-head.has-load .g-cat { width: 100%; min-width: 0; overflow: hidden; background: var(--surface); }
+.g-card-head.has-load .g-cat h2 { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.g-card-head.has-load .g-cat .n { flex: none; }
+.gantt.is-scrolled .g-card-head.has-load .g-cat { box-shadow: inset 1px 0 0 var(--border), inset -1px 0 0 var(--border); }
+.g-load { position: relative; min-height: 28px; }
+.g-load-cell {
+  position: absolute; top: 50%; height: 24px; margin-top: -12px; box-sizing: border-box;
+  display: flex; align-items: center; justify-content: center;
+  border-left: 1px solid var(--wash-1);
+  font-size: var(--fs-sm); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text2);
 }
-.cap th, .cap td { padding: 8px 12px; border-bottom: 1px solid var(--border); text-align: left; font-weight: 400; }
-.cap thead th { font-size: var(--fs-sm); font-weight: 600; color: var(--text3); vertical-align: bottom; }
-.cap .cap-num { text-align: center; }
-.cap .cap-week { white-space: nowrap; }
-.cap .cap-week b { display: inline-block; min-width: 4ch; font-weight: 700; }
-.cap .cap-dates { color: var(--text3); font-size: var(--fs-sm); margin-left: 6px; }
-.cap td.is-zero { color: var(--text3); }
-/* At its limit, and past it. A closed week holds nothing, so any order in it is past. */
-.cap td.is-full { background: var(--amber-bg); color: var(--amber-text); font-weight: 600; }
-.cap td.is-over { background: var(--red-bg); color: var(--red-text); font-weight: 700; }
-/* Free is how most weeks stand, so it is said quietly: the colour is kept for
-   the weeks that want a look. */
-.cap .st-free { color: var(--text3); }
-.cap .st-full { color: var(--amber-text); font-weight: 600; }
-.cap .st-over { color: var(--red-text); font-weight: 700; }
-.cap .st-closed { color: var(--text3); }
-.cap tr.is-closed th, .cap tr.is-closed td:not(.is-over) { background: var(--bg); color: var(--text3); }
-.cap tr.is-this-week .cap-week b, .cap tr.is-this-week .cap-dates { color: var(--amber-text); }
-.cap tr.cap-earlier th, .cap tr.cap-earlier td:not(.is-zero) { color: var(--red-text); font-weight: 600; }
-/* The month, and the line it begins on. */
-.cap tr.cap-month th {
-  padding: 20px 12px 7px; border-bottom: 1px solid var(--border2);
-  font-family: var(--font-head); font-size: var(--fs-sm); font-weight: 700; color: var(--text2);
-}
-.cap tbody tr.cap-month:first-child th { padding-top: 6px; }
+.g-load-cell.is-full { background-color: var(--amber-bg); color: var(--amber-text); }
+.g-load-cell.is-over { background-color: var(--red-bg); color: var(--red-text); font-weight: 700; }
 
-/* Half a screen beside the drawing: the same table, closer set. */
-#capacity { overflow-x: auto; }
-@media screen and (max-width: 1100px) {
-  .cap th, .cap td { padding-left: 7px; padding-right: 7px; }
-  .cap .cap-dates { margin-left: 2px; }
+/* ---- By week: a column to a week, a tile to an order ---- */
+.gantt.is-weeks { --g-label: 168px; }
+/* Half a screen: the first column gives a little, so a third week shows. */
+@media (max-width: 1156px) { .gantt.is-weeks { --g-label: 148px; } }
+.g-scale-row { min-height: 48px; }
+.g-week-dates { margin-left: 6px; }
+.g-cap-row .g-label { font-size: var(--fs-sm); color: var(--text2); }
+.g-cap-row:last-child { padding-bottom: 6px; }
+.g-wk-body { position: relative; padding: 0 1px; }
+.g-wk-cols { position: relative; z-index: 1; display: grid; align-items: start; }
+.g-wk-col { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 0 5px 14px; }
+/* What ended before this week: the first column, kept at the left. */
+.gantt.is-weeks .g-wk-before {
+  display: flex; flex-direction: column; align-items: stretch; gap: 6px;
+  padding: 0 10px 14px 0; background: var(--ground); white-space: normal; overflow: visible;
 }
-/* A phone: a week is a line, and under it only what the week holds. */
-@media screen and (max-width: 760px) {
-  .cap, .cap tbody { display: block; }
-  .cap thead { display: none; }
-  .cap tr { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 8px; padding: 11px 2px; border-bottom: 1px solid var(--border); }
-  .cap th, .cap td { display: block; padding: 0; border: 0; text-align: left; }
-  .cap tr.is-closed th, .cap tr.is-closed td:not(.is-over) { background: none; }
-  .cap th.cap-week { flex: 1 1 calc(100% - 84px); }
-  .cap td.cap-status { flex: 0 0 76px; text-align: right; }
-  .cap td.cap-num { padding: 3px 8px; border-radius: var(--radius-inner); background: var(--bg); font-size: var(--fs-sm); }
-  .cap td.cap-num::before { content: attr(data-label) " "; color: var(--text3); font-weight: 400; }
-  .cap td.cap-num.is-zero { display: none; }
-  .cap tr.cap-month { padding: 18px 2px 7px; border-bottom-color: var(--border2); }
-  .cap tr.cap-month th { padding: 0; border: 0; }
-}
+.gantt.is-scrolled .g-wk-before { box-shadow: inset -1px 0 0 var(--border); }
+.g-wk-head { display: flex; align-items: baseline; gap: 8px; min-height: 22px; font-size: var(--fs-sm); font-weight: 600; color: var(--text2); }
+.g-wk-head .n { color: var(--text3); font-weight: 400; font-variant-numeric: tabular-nums; }
 
-/* ---- Calendar: a week to a column, an order to a card ---- */
-.cal-key { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0 2px 14px; font-size: var(--fs-sm); color: var(--text2); }
-.cal-key-item { white-space: nowrap; }
-.cal { overflow-x: auto; padding-bottom: 12px; }
-.cal-grid { display: grid; grid-template-rows: auto 1fr; column-gap: 8px; width: max-content; min-width: 100%; }
-.cal-month {
-  border-left: 1px solid var(--border2); padding: 0 0 8px 10px; margin-bottom: 0;
-  font-family: var(--font-head); font-size: var(--fs-sm); font-weight: 700; color: var(--text2);
-}
-.cal-month span { position: sticky; left: 10px; white-space: nowrap; }
-.cal-col {
-  display: flex; flex-direction: column; width: 216px; min-width: 0;
-  background: var(--bg); border: 1px solid transparent; border-radius: var(--radius);
-}
-.cal-head { display: grid; grid-template-columns: auto 1fr; gap: 1px 8px; align-items: baseline; align-content: start; padding: 9px 11px 9px; min-height: 60px; }
-.cal-head b { font-size: var(--fs-base); font-weight: 700; }
-.cal-head .cal-dates { font-size: var(--fs-sm); color: var(--text3); font-variant-numeric: tabular-nums; }
-.cal-head .cal-st { grid-column: 1 / -1; font-size: var(--fs-sm); font-weight: 600; }
-.cal-head .st-full { color: var(--amber-text); }
-.cal-head .st-over { color: var(--red-text); }
-.cal-head .st-closed { color: var(--text3); }
-.cal-col.is-this-week { border-color: color-mix(in srgb, var(--amber-text) 50%, transparent); }
-.cal-col.is-this-week .cal-head b, .cal-col.is-this-week .cal-head .cal-dates { color: var(--amber-text); }
-.cal-col.is-earlier .cal-head b { color: var(--red-text); }
-.cal-col.is-closed { background: none; border: 1px dashed var(--border); }
-/* Shut and empty: its heading alone, the dates under the week. */
-.cal-col.is-closed.is-empty { width: 124px; }
-.cal-col.is-closed.is-empty .cal-head { grid-template-columns: 1fr; }
-.cal-head .cal-dates { white-space: nowrap; }
-.cal-col.is-closed .cal-head b { color: var(--text3); }
-.cal-list { list-style: none; margin: 0; padding: 0 7px 8px; display: flex; flex-direction: column; gap: 7px; }
-/* The stripe is the range. Drawn inside the card, so it keeps the card's corners. */
-.cal-card {
-  display: flex; flex-direction: column; gap: 2px; padding: 8px 10px 8px 14px;
-  background: var(--surface); border-radius: var(--radius-inner);
+/* The tile: what it is, its range, its number and hull, who for, and the day
+   it is due. The stripe is the range, drawn inside so it keeps the corners. */
+.g-tile {
+  position: relative; display: flex; flex-direction: column; gap: 1px; min-width: 0;
+  padding: 7px 9px 8px 13px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-inner);
   box-shadow: inset 4px 0 0 var(--rg);
-  font-size: var(--fs-sm); line-height: 1.4; color: var(--text2);
+  font-size: 12px; line-height: 1.35; color: var(--text3);
 }
-.cc-name { color: var(--text); font-size: var(--fs-base); font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; text-wrap: balance; }
-.cc-line { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
-.cc-due { color: var(--text3); font-variant-numeric: tabular-nums; }
-.cal-card.is-past .cc-due { color: var(--red-text); font-weight: 600; }
+.gt-name {
+  color: var(--text); font-size: 13.5px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden;
+}
+.gt-cat { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; color: var(--text2); }
+.gt-cat .part-chip { margin-left: 0; }
+.gt-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.gt-foot { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; margin-top: 3px; }
+.gt-due { color: var(--text2); font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.gt-status { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Past due, and due this week, as the bars and the list say them. */
+.g-tile.is-late { border-color: color-mix(in srgb, var(--red-text) 60%, var(--border)); }
+.g-tile.is-late .gt-due { color: var(--red-text); }
+.g-tile.is-due-week { border-color: color-mix(in srgb, var(--amber-text) 60%, var(--border)); }
+.g-tile.is-due-week .gt-due { color: var(--amber-text); }
+/* Stock has no committed date: dashed, as its bar is. */
+.g-tile.is-stock { border-style: dashed; }
+.g-tile.is-clickable { cursor: pointer; }
+@media (hover: hover) { .g-tile.is-clickable:hover { outline: 1.5px solid var(--text); outline-offset: 1px; } }
+.g-tile.is-picked { outline: 2px solid var(--text); outline-offset: 1px; }
+.g-tile:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
-/* A phone: the weeks run down the page, and an empty one is its heading alone. */
+/* A phone: the first column scrolls away with the weeks. */
 @media screen and (max-width: 760px) {
-  .cal { overflow-x: visible; }
-  .cal-grid { display: block; width: auto; }
-  .cal-col, .cal-col.is-closed.is-empty { width: auto; margin-bottom: 8px; }
-  .cal-col.is-closed.is-empty .cal-head { grid-template-columns: auto 1fr; }
-  .cal-month { border-left: 0; padding: 14px 2px 8px; }
-  .cal-month span { position: static; }
-  .cal-head { min-height: 0; }
-  .cal-col.is-empty .cal-list { display: none; }
+  .gantt.is-weeks { --g-label: 150px; }
+  .gantt.is-weeks .g-label { position: static; }
 }
 
 /* ---- Capacity settings ---- */

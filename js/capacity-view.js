@@ -1,16 +1,14 @@
-// capacity-view.js - the Capacity and Calendar views, and the settings behind them.
+// capacity-view.js - capacity as the Gantt draws it, and the settings behind it.
 //
-// Both draw one layout (capacity.js): Capacity as a table, a week to a row,
-// what each limited range holds against its limit; Calendar as a column to a
-// week, a card to an order. Screen only: neither is printed.
+// The Gantt draws capacity over either of its layouts (gantt.js): beside each
+// range with a limit, what each week holds against it, and the days the
+// workshop is shut. Screen only: the Gantt is not printed.
 //
-// The colour on a card is its range and nothing else. Red and amber keep the
+// The colour of a range is its stripe and nothing else. Red and amber keep the
 // meanings they have everywhere on the board: past what it should be, and
-// this week.
+// at it.
 
-import { LIMITED, capacityWeeks, cellState, normaliseCapacity } from './capacity.js';
-import { CATEGORY_ORDER } from './rules.js';
-import { jobTitle, toDateOnly } from './transform.js';
+import { LIMITED, cellState, normaliseCapacity } from './capacity.js';
 import { refuse, accept } from './field.js';
 import { closeOnBackdrop } from './dialog.js';
 
@@ -22,19 +20,14 @@ const el = (tag, cls, text) => {
 };
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September',
-  'October', 'November', 'December'];
-const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 const shortDay = (d) => `${d.d} ${MONTHS[d.m - 1]}`;
-/** Monday to Friday as the week's heading writes it: "14–18 Dec", "28 Dec – 1 Jan". */
+/** Monday to Friday as a week's heading writes it: "14–18 Dec", "28 Dec – 1 Jan". */
 export const weekDates = (w) => (w.monday.m === w.friday.m
   ? `${w.monday.d}–${w.friday.d} ${MONTHS[w.friday.m - 1]}`
   : `${shortDay(w.monday)} – ${shortDay(w.friday)}`);
-const monthName = (m) => `${MONTH_NAMES[m.m - 1]} ${m.y}`;
-const weekName = (w) => `W${w.iso.week}`;
 
-// The stripe an order's card carries, by the board's own category.
+// The stripe an order's tile carries, by the board's own category.
 const RANGE_CLASS = {
   'Launchers, Doors & Chocks': 'rg-launch',
   'Cylinder lifters': 'rg-cylinder',
@@ -45,204 +38,20 @@ const RANGE_CLASS = {
   'Watermaker accessories': 'rg-wateracc',
 };
 export const rangeClass = (category) => RANGE_CLASS[category] ?? 'rg-none';
-const swatch = (category) => { const s = el('span', `rg-dot ${rangeClass(category)}`); s.setAttribute('aria-hidden', 'true'); return s; };
-
-const STATUS_WORD = { closed: 'Closed', over: 'Over', full: 'Full', free: 'Free' };
-
-/** What a limited cell reads: "1 / 2", or the count alone where no limit is set. */
-const cellText = (used, limit) => (limit === null ? String(used) : `${used} / ${limit}`);
-
-/** The line beside a view's controls: how many orders it counts, and any it could not place. */
-export const countWords = (layout) => `${layout.count} on the board`
-  + (layout.undated.length ? ` · ${layout.undated.length} with no end date` : '');
-
-// ---------------------------------------------------------------------------
-// CAPACITY
-// ---------------------------------------------------------------------------
 
 /**
- * @param {Element} host
- * @param {Array} jobs       board jobs
- * @param {object} stored    the stored capacity settings
- * @param {{asOf}} opts
- * @returns the layout drawn
+ * What one limited range holds in one week: the count, or nothing where it
+ * holds none; amber at its limit, red past it, and a closed week hatched. Its
+ * words say the limit, which the cell leaves out.
  */
-export function renderCapacity(host, jobs, stored, { asOf } = {}) {
-  const layout = capacityWeeks(jobs, stored, { asOf });
-  const { settings, weeks, earlier, later } = layout;
-  host.replaceChildren();
-
-  const table = el('table', 'cap');
-  const heads = ['Week', 'Status', ...LIMITED.map((r) => (r.byDays ? `${r.category} (days)` : r.category)), 'Other', 'Total'];
-  const thead = el('thead');
-  const hr = el('tr');
-  heads.forEach((words, i) => {
-    const th = el('th', i < 2 ? '' : 'cap-num');
-    th.scope = 'col';
-    const limited = LIMITED[i - 2];
-    if (limited) th.append(swatch(limited.category));
-    th.append(document.createTextNode(words));
-    hr.append(th);
-  });
-  thead.append(hr);
-  table.append(thead);
-
-  const body = el('tbody');
-  const cell = (label, text, cls = '') => {
-    const td = el('td', `cap-num ${cls}`.trim(), text);
-    td.dataset.label = label;
-    return td;
-  };
-  // The orders outside the weeks drawn: counted, with no limit to hold them to.
-  const outside = (b, words, cls) => {
-    if (!b.total) return;
-    const tr = el('tr', cls);
-    const th = el('th', 'cap-week', words);
-    th.scope = 'row';
-    tr.append(th, el('td', 'cap-status'));
-    LIMITED.forEach((r, i) => tr.append(cell(heads[i + 2], String(b.used[r.key]), b.used[r.key] ? '' : 'is-zero')));
-    tr.append(cell('Other', String(b.other), b.other ? '' : 'is-zero'), cell('Total', String(b.total)));
-    body.append(tr);
-  };
-
-  outside(earlier, `Before ${shortDay(layout.first)}`, 'cap-earlier');
-  for (const w of weeks) {
-    if (w.newMonth) {
-      const tr = el('tr', 'cap-month');
-      const th = el('th', '', monthName(w.month));
-      th.colSpan = heads.length;
-      th.scope = 'rowgroup';
-      tr.append(th);
-      body.append(tr);
-    }
-    const tr = el('tr', `cap-row is-${w.status}${w.thisWeek ? ' is-this-week' : ''}`);
-    const th = el('th', 'cap-week');
-    th.scope = 'row';
-    if (w.thisWeek) th.setAttribute('aria-current', 'date');
-    th.append(el('b', '', weekName(w)), el('span', 'cap-dates', weekDates(w)));
-    const st = el('td', `cap-status st-${w.status}`, STATUS_WORD[w.status]);
-    st.dataset.label = 'Status';
-    tr.append(th, st);
-    LIMITED.forEach((r, i) => {
-      const state = cellState(w, r.key, settings);
-      const used = w.used[r.key];
-      // A closed week has no limit to write, and nothing to say where it holds nothing.
-      const text = w.closed ? (used ? String(used) : '') : cellText(used, settings.limits[r.key]);
-      tr.append(cell(heads[i + 2], text, `is-${state}${used ? '' : ' is-zero'}`));
-    });
-    const plain = (n) => (w.closed && !n ? '' : String(n));
-    tr.append(cell('Other', plain(w.other), w.other ? '' : 'is-zero'),
-      cell('Total', plain(w.total), w.total ? '' : 'is-zero'));
-    body.append(tr);
-  }
-  if (weeks.length) outside(later, `After ${shortDay(weeks[weeks.length - 1].friday)}`, 'cap-later');
-
-  table.append(body);
-  host.append(table);
-  return layout;
-}
-
-// ---------------------------------------------------------------------------
-// CALENDAR
-// ---------------------------------------------------------------------------
-
-function card(job) {
-  const li = el('li', `cal-card ${rangeClass(job.category)}${job.past ? ' is-past' : ''}`);
-  li.append(el('b', 'cc-name', jobTitle(job)));
-  li.append(el('span', 'cc-line', [job.prod_no, job.status].filter(Boolean).join(' · ')));
-  if (job.customer) li.append(el('span', 'cc-line', job.customer));
-  const refs = [job.sales_order, job.customer_po ? `PO ${job.customer_po}` : ''].filter(Boolean).join(' · ');
-  if (refs) li.append(el('span', 'cc-line', refs));
-  if (job.hull) li.append(el('span', 'cc-line', job.hull));
-  const end = toDateOnly(job.end_date ?? job.due_date);
-  if (end) {
-    const dow = DAYS[new Date(Date.UTC(end.y, end.m - 1, end.d)).getUTCDay()];
-    li.append(el('span', 'cc-due', `${dow} ${shortDay(end)}`));
-  }
-  return li;
-}
-
-function column({ cls, name, dates, status, jobs, label }) {
-  const col = el('section', `cal-col ${cls}`.trim());
-  col.setAttribute('aria-label', label);
-  // A div: the page's own `header` rule is the red-lined bar at the top.
-  const head = el('div', 'cal-head');
-  head.append(el('b', '', name), el('span', 'cal-dates', dates));
-  if (status && status !== 'free') head.append(el('span', `cal-st st-${status}`, STATUS_WORD[status]));
-  col.append(head);
-  const list = el('ul', 'cal-list');
-  for (const j of jobs) list.append(card(j));
-  col.append(list);
-  return col;
-}
-
-/**
- * @param {Element} host
- * @param {Array} jobs
- * @param {object} stored
- * @param {{asOf}} opts
- * @returns the layout drawn
- */
-export function renderCalendar(host, jobs, stored, { asOf } = {}) {
-  const layout = capacityWeeks(jobs, stored, { asOf });
-  const { weeks, earlier, later } = layout;
-  host.replaceChildren();
-
-  // The ranges on the page, in the board's order, so a stripe can be read.
-  const shown = new Set([earlier, later, ...weeks].flatMap((b) => b.jobs.map((j) => j.category)));
-  const key = el('div', 'cal-key');
-  for (const c of CATEGORY_ORDER.filter((x) => shown.has(x))) {
-    const item = el('span', 'cal-key-item');
-    item.append(swatch(c), document.createTextNode(c));
-    key.append(item);
-  }
-  if (key.childElementCount) host.append(key);
-
-  const scroller = el('div', 'cal');
-  const grid = el('div', 'cal-grid');
-  let at = 1;
-  if (earlier.total) {
-    const col = column({ cls: 'is-earlier', name: `Before ${shortDay(layout.first)}`, dates: '', jobs: earlier.jobs,
-      label: `Before ${shortDay(layout.first)}` });
-    col.style.gridColumn = String(at);
-    col.style.gridRow = '2';
-    grid.append(col);
-    at += 1;
-  }
-  let month = 0;
-  for (const w of weeks) {
-    // The month a run of weeks belongs to, over them, and a line where it
-    // begins. Ahead of its first week in the document, for a narrow screen
-    // where the weeks run down the page.
-    if (w.newMonth) {
-      const m = layout.months[month++];
-      const band = el('div', 'cal-month');
-      band.append(el('span', '', monthName(m)));
-      band.style.gridColumn = `${at} / span ${m.weeks}`;
-      band.style.gridRow = '1';
-      grid.append(band);
-    }
-    const col = column({
-      cls: `is-${w.status}${w.thisWeek ? ' is-this-week' : ''}${w.newMonth ? ' is-new-month' : ''}${w.jobs.length ? '' : ' is-empty'}`,
-      name: weekName(w), dates: weekDates(w), status: w.status, jobs: w.jobs,
-      label: `Week ${w.iso.week}, ${weekDates(w)}`,
-    });
-    if (w.thisWeek) col.setAttribute('aria-current', 'date');
-    col.style.gridColumn = String(at);
-    col.style.gridRow = '2';
-    grid.append(col);
-    at += 1;
-  }
-  if (later.total && weeks.length) {
-    const words = `After ${shortDay(weeks[weeks.length - 1].friday)}`;
-    const col = column({ cls: 'is-later', name: words, dates: '', jobs: later.jobs, label: words });
-    col.style.gridColumn = String(at);
-    col.style.gridRow = '2';
-    grid.append(col);
-  }
-  scroller.append(grid);
-  host.append(scroller);
-  return layout;
+export function loadCell(week, range, settings) {
+  const used = week.used[range.key];
+  const limit = settings.limits[range.key];
+  const days = (n) => (range.byDays ? (n === 1 ? ' day' : ' days') : '');
+  const cell = el('span', `g-load-cell is-${cellState(week, range.key, settings)}`, used ? String(used) : '');
+  cell.title = `Week ${week.iso.week}: ${used}${limit === null ? `${days(used)}, no limit` : ` of ${limit}${days(limit)}`}`
+    + `${week.closed ? ', closed' : ''}`;
+  return cell;
 }
 
 // ---------------------------------------------------------------------------

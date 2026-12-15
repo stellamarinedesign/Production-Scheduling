@@ -37,7 +37,7 @@ import { Store, packRows, unpackRows, isNewerImport } from './store.js';
 import { renderPrint, fitWarehouse, renderWatermakers, measure, fitToPage, fitHorizon, pageRule,
          WAREHOUSE_PAPER, renderLanePrint, fitLaneToPage } from './print.js';
 import { renderGantt, closePane as closeGanttPane, dueMark } from './gantt.js';
-import { renderCapacity, renderCalendar, openCapacitySettings, countWords } from './capacity-view.js';
+import { openCapacitySettings } from './capacity-view.js';
 import { balanceColumns } from './print.js';
 import { openItemHistory, logImportChanges, wireChangeRow } from './item-history.js';
 import { createReview } from './import-review.js';
@@ -63,9 +63,13 @@ const el = (tag, cls, text) => {
 // Every per-device preference goes through `prefs` (test-mode.js): the real
 // values at start, and while the board is in test mode changes kept in memory.
 const GANTT_KEY = 'stella.board.ganttView';
+// By category or by week; finished work or not; capacity drawn over it or not.
+const GANTT_DEFAULTS = { weeks: false, all: false, capacity: true };
 function loadGanttPrefs() {
-  try { return { packed: false, all: false, ...JSON.parse(prefs.get(GANTT_KEY) ?? '{}') }; }
-  catch { return { packed: false, all: false }; }
+  try {
+    const { packed, ...kept } = JSON.parse(prefs.get(GANTT_KEY) ?? '{}');   // lanes are gone
+    return { ...GANTT_DEFAULTS, ...kept };
+  } catch { return { ...GANTT_DEFAULTS }; }
 }
 const saveGanttPrefs = (v) => prefs.set(GANTT_KEY, JSON.stringify(v));
 
@@ -1376,7 +1380,23 @@ function wireControls() {
       renderGanttView({ arriving: true });
     });
   };
-  ganttToggle('ganttPacked', 'packed');
+  // One chart, laid out by category or by week.
+  const paintLayout = () => {
+    $('ganttByCategory').setAttribute('aria-pressed', String(!state.gantt.weeks));
+    $('ganttByWeek').setAttribute('aria-pressed', String(state.gantt.weeks));
+  };
+  paintLayout();
+  for (const [id, weeks] of [['ganttByCategory', false], ['ganttByWeek', true]]) {
+    $(id).addEventListener('click', () => {
+      if (state.gantt.weeks === weeks) return;
+      state.gantt.weeks = weeks;
+      saveGanttPrefs(state.gantt);
+      paintLayout();
+      closeGanttPane();
+      renderGanttView({ arriving: true });
+    });
+  }
+  ganttToggle('ganttCapacity', 'capacity');
   ganttToggle('ganttAll', 'all');
   // Every category on the chart shut, or every one open, as on the board.
   $('ganttCollapseAll').addEventListener('click', () => {
@@ -1463,10 +1483,10 @@ async function setBoardSetting(id, patch) {
   }
 }
 
-const TABS = ['edit', 'gantt', 'capacity', 'calendar', 'internal', 'tm', 'print', 'hidden', 'excluded'];
-// The six views that are read. Print and the two records are a manager's:
+const TABS = ['edit', 'gantt', 'internal', 'tm', 'print', 'hidden', 'excluded'];
+// The four views that are read. Print and the two records are a manager's:
 // the sheet's settings, and lists of what there is to act on.
-const READING_TABS = ['edit', 'gantt', 'capacity', 'calendar', 'internal', 'tm'];
+const READING_TABS = ['edit', 'gantt', 'internal', 'tm'];
 const mayShow = (tab) => Auth.isManager || READING_TABS.includes(tab);
 
 /** The print sheet each content tab corresponds to. Gantt has no sheet. */
@@ -1501,7 +1521,6 @@ function showTab(which) {
   // both are drawn on arrival rather than on rebuild.
   if (which === 'gantt') renderGanttView({ arriving: true });
   else closeGanttPane();
-  renderWeeksView();
   // The print host cannot be measured while it is off-canvas, so the sheet is
   // drawn on arrival rather than on rebuild.
   if (which === 'print') renderPrintSheet();
@@ -1697,7 +1716,6 @@ function redraw() {
   else renderWaterPage();
   renderFitStatus();
   renderGanttView();
-  renderWeeksView();
   renderLane('internal');
   renderLane('tm');
   for (const lane of Object.keys(HISTORY_HOST)) renderHistory(lane);
@@ -2308,7 +2326,13 @@ function jobRow(j, { full = false, open = openRows.has(j.prod_no), onToggle = nu
 let ganttCats = [];
 
 function renderGanttView({ arriving = false } = {}) {
-  const { packed, all } = state.gantt;
+  const { weeks, capacity } = state.gantt;
+  // By week runs from this week: there is no finished work to put back, and
+  // no category to shut. Capacity settings goes with the capacity it sets.
+  const all = state.gantt.all && !weeks;
+  $('ganttCollapseAll').hidden = weeks;
+  $('ganttAll').hidden = weeks;
+  $('capacitySettings').hidden = !capacity;
 
   // "Everything" drops the horizon and puts completed work back, so the chart
   // can show the whole span rather than the printable slice. It scrolls at a
@@ -2340,8 +2364,9 @@ function renderGanttView({ arriving = false } = {}) {
   // it on the orders list — the two are read for different reasons.
   const g = renderGantt($('gantt'), jobs, {
     asOf: today(),
-    mode: packed ? 'packed' : 'rows',
+    mode: weeks ? 'weeks' : 'rows',
     pxPerDay: all ? 8 : null,
+    capacity: capacity ? (state.settings.capacity ?? {}) : null,
     // Today is where it opens; after that it stays where it was scrolled to.
     toToday: arriving,
     // A bar opens its order beneath it, as the board shows it opened: the note,
@@ -2369,17 +2394,6 @@ function renderGanttView({ arriving = false } = {}) {
     + (done ? ` · ${done} completed` : '');
 }
 
-/**
- * Capacity and Calendar: the weeks ahead, from the orders the Gantt draws.
- * Only the one on screen is drawn; each is drawn on arrival and on rebuild.
- */
-function renderWeeksView() {
-  if (!state.board || (state.tab !== 'capacity' && state.tab !== 'calendar')) return;
-  const draw = state.tab === 'capacity' ? renderCapacity : renderCalendar;
-  const layout = draw($(state.tab), state.board.jobs, state.settings.capacity, { asOf: today() });
-  $(`${state.tab}Count`).textContent = countWords(layout);
-}
-
 /** The limits and closures are every manager's: saved to the shared settings, and redrawn. */
 function editCapacity() {
   if (!Auth.isManager || isHeld()) return;
@@ -2387,7 +2401,7 @@ function editCapacity() {
     onSave: async (capacity) => {
       try { await Store.saveSettings({ capacity }); } catch (e) { return failure('Not saved', e); }
       state.settings.capacity = capacity;
-      renderWeeksView();
+      renderGanttView();
       return null;
     },
   });
