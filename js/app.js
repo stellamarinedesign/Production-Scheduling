@@ -2310,6 +2310,7 @@ function renderGanttView({ arriving = false } = {}) {
   const done = jobs.filter((j) => j.completed).length;
   $('ganttCount').textContent = `${jobs.length - done} on the board`
     + (g.overdue ? ` · ${g.overdue} past due` : '')
+    + (g.dueThisWeek ? ` · ${g.dueThisWeek} due this week` : '')
     + (done ? ` · ${done} completed` : '');
 }
 

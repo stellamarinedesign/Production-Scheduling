@@ -106,6 +106,10 @@ export const PRODUCT_TEMPLATE = [
   ['SGD', '{code} Garage Door'],
   ['STL', '{code} Launcher'],
   ['SBL', 'Boarding Ladder {code}'],
+  // The four-point dog mechanism is ordered apart from its door; under the
+  // door's wording the sheet named it as a door. Above SWD, which it also
+  // begins with.
+  ['SWD4PD', '4 Point Dog Mechanism {code}'],
   ['SWD', 'Watertight Door {code}'],
   ['SHC', 'Helm Seat Box {code}'],
   ['SRL', '{code}'],

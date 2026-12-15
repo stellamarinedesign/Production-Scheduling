@@ -1829,12 +1829,19 @@ button.g-cat { cursor: pointer; }
 .g-bar.is-overdue { background: var(--red-bg); border-color: var(--red-text); color: var(--red-text); }
 .g-bar.is-overdue .g-bar-text { color: var(--red-text); }
 .g-row.is-overdue .g-name { color: var(--red-text); }
+/* Due this week: still open, and the end date is today or later in this
+   Monday-to-Sunday week. Never with past due, which is asked first. */
+.g-bar.is-due-week { background: var(--amber-bg); border-color: var(--amber-text); color: var(--amber-text); }
+.g-bar.is-due-week .g-bar-text { color: var(--amber-text); }
+.g-row.is-due-week .g-name { color: var(--amber-text); }
 /* Stock has no committed date, so it does not read like a commitment: dashed. */
 .g-bar.is-stock { background: var(--g-row-bg, var(--surface)); border-style: dashed; border-color: var(--text3); color: var(--text3); }
 .g-bar.is-stock .g-bar-text { color: var(--text3); }
 .g-bar.is-stock.is-overdue { border-color: var(--red-text); color: var(--red-text); }
 .g-bar.is-stock.is-overdue .g-bar-text { color: var(--red-text); }
-.g-row.is-stock:not(.is-overdue) .g-name { color: var(--text3); }
+.g-bar.is-stock.is-due-week { border-color: var(--amber-text); color: var(--amber-text); }
+.g-bar.is-stock.is-due-week .g-bar-text { color: var(--amber-text); }
+.g-row.is-stock:not(.is-overdue):not(.is-due-week) .g-name { color: var(--text3); }
 
 /* Progress inside the bar. Only completion sets it today; floor tracking is
    the eventual source. */

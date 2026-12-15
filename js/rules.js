@@ -180,7 +180,7 @@ export const SETTABLE_STATUSES = ['Planned', 'Released', 'In Process', 'On Hold'
 // `Type` is NOT a filter.
 //
 // It used to be: only `Finished Good` reached the board. That was wrong.
-// SWD4PDZZZXX02 (a watertight door) and SHCELECPLINTHZZZXX11 (a helm seat box)
+// SWD4PDZZZXX02 (a door's dog mechanism) and SHCELECPLINTHZZZXX11 (a helm seat box)
 // are both booked as `Component Part` and are both real workshop jobs — the ERP
 // classification reflects how they are sold, not whether the floor builds them.
 //
