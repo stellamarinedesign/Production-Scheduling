@@ -142,6 +142,8 @@
     "./js/board-shell.js": "./js/board-shell.js?v=2026-12-11.2",
     "./js/boot.js": "./js/boot.js?v=2026-12-11.2",
     "./js/busy.js": "./js/busy.js?v=2026-12-11.2",
+    "./js/capacity-view.js": "./js/capacity-view.js?v=2026-12-11.2",
+    "./js/capacity.js": "./js/capacity.js?v=2026-12-11.2",
     "./js/code-edits.js": "./js/code-edits.js?v=2026-12-11.2",
     "./js/codes-page.js": "./js/codes-page.js?v=2026-12-11.2",
     "./js/codes-print.js": "./js/codes-print.js?v=2026-12-11.2",
@@ -228,6 +230,7 @@
 <link rel="modulepreload" href="js/store.js?v=2026-12-11.2">
 <link rel="modulepreload" href="js/print.js?v=2026-12-11.2">
 <link rel="modulepreload" href="js/gantt.js?v=2026-12-11.2">
+<link rel="modulepreload" href="js/capacity-view.js?v=2026-12-11.2">
 <link rel="modulepreload" href="js/item-history.js?v=2026-12-11.2">
 <link rel="modulepreload" href="js/import-review.js?v=2026-12-11.2">
 <link rel="modulepreload" href="js/boot.js?v=2026-12-11.2">
@@ -250,6 +253,7 @@
 <link rel="modulepreload" href="js/page-pane.js?v=2026-12-11.2">
 <link rel="modulepreload" href="js/adapters/fab-files.js?v=2026-12-11.2">
 <link rel="modulepreload" href="js/fab-checklist.js?v=2026-12-11.2">
+<link rel="modulepreload" href="js/capacity.js?v=2026-12-11.2">
 <!-- importmap:end -->
 </head>
 <body>
@@ -378,6 +382,8 @@
         <div class="side-sec">
           <button class="side-item" id="tabEditBtn" aria-current="page"><span class="nm">Current orders</span></button>
           <button class="side-item" id="tabGanttBtn"><span class="nm">Gantt</span></button>
+          <button class="side-item" id="tabCapacityBtn"><span class="nm">Capacity</span></button>
+          <button class="side-item" id="tabCalendarBtn"><span class="nm">Calendar</span></button>
           <button class="side-item" id="tabInternalBtn"><span class="nm">Internal Factory Jobs</span></button>
           <button class="side-item" id="tabTmBtn"><span class="nm">Time &amp; Materials Jobs</span></button>
         </div>
@@ -470,6 +476,33 @@
         </span>
       </div>
       <div id="gantt"></div>
+    </section>
+
+    <!-- The weeks ahead, twice: what each holds against what it can, and the
+         orders themselves. Screen only. -->
+    <section id="tabCapacity" class="offstage">
+      <div class="view-bar">
+        <span class="vb-group">
+        <button class="mini manager-only" id="capacitySettings">Capacity settings</button>
+        <span class="held-note">Latest board not yet loaded</span>
+        </span>
+        <span class="vb-group vb-end">
+        <span class="hint" id="capacityCount"></span>
+        </span>
+      </div>
+      <div id="capacity"></div>
+    </section>
+
+    <section id="tabCalendar" class="offstage">
+      <div class="view-bar">
+        <span class="vb-group">
+        <span class="held-note">Latest board not yet loaded</span>
+        </span>
+        <span class="vb-group vb-end">
+        <span class="hint" id="calendarCount"></span>
+        </span>
+      </div>
+      <div id="calendar"></div>
     </section>
 
     <section id="tabPrint" class="offstage">

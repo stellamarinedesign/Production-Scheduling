@@ -225,7 +225,7 @@ export const REQUIRED_COLUMNS = [
 // somebody read the export's column headings; this is correct by default and
 // wrong only on purpose.
 //
-// The export carries 33 columns. The board reads 17. The other 16 used to
+// The export carries 33 columns. The board reads 18. The other 15 used to
 // travel with them all the way into the published import record and into every
 // device's local cache, because the sheet reader returns whatever the sheet
 // has and the packer serialises whatever it is handed.
@@ -245,6 +245,10 @@ export const KEPT_COLUMNS = [
   // Read, but the board still draws without them.
   'Created Date',        // how long a job has been open
   'Project',             // shown against T&M and internal jobs
+  // How the ERP tracks the item: by serial number for a unit, not at all
+  // for a kit or a spare. It is what says an order counts against a week's
+  // capacity (capacity.js), which the item code alone does not.
+  'Lot/Serial Class',
 ];
 
 /**
