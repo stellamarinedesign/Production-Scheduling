@@ -4,11 +4,11 @@
 // range with a limit, what each week holds against it, and the days the
 // workshop is shut. Screen only: the Gantt is not printed.
 //
-// The colour of a range is its stripe and nothing else. Red and amber keep the
-// meanings they have everywhere on the board: past what it should be, and
+// The colour of a product is its stripe and nothing else. Red and amber keep
+// the meanings they have everywhere on the board: past what it should be, and
 // at it.
 
-import { LIMITED, cellState, normaliseCapacity } from './capacity.js';
+import { LIMITED, cellState, normaliseCapacity, limitedRange } from './capacity.js';
 import { refuse, accept } from './field.js';
 import { closeOnBackdrop } from './dialog.js';
 
@@ -27,17 +27,38 @@ export const weekDates = (w) => (w.monday.m === w.friday.m
   ? `${w.monday.d}–${w.friday.d} ${MONTHS[w.friday.m - 1]}`
   : `${shortDay(w.monday)} – ${shortDay(w.friday)}`);
 
-// The stripe an order's tile carries, by the board's own category.
-const RANGE_CLASS = {
-  'Launchers, Doors & Chocks': 'rg-launch',
-  'Cylinder lifters': 'rg-cylinder',
-  'Ladders and Chairs': 'rg-ladder',
-  'Rotary Lifters': 'rg-rotary',
-  'Davits': 'rg-davit',
-  'Watermakers': 'rg-water',
-  'Watermaker accessories': 'rg-wateracc',
-};
-export const rangeClass = (category) => RANGE_CLASS[category] ?? 'rg-none';
+// THE PRODUCTS a tile's stripe tells apart: each code family in the
+// scheduler's colours (her workbook's legend), the board's order. Lifters,
+// davits and watermakers have parts, drawn paler than their units, as she
+// draws them. A family is read from the board's category and, where one
+// category holds several, from the code's start.
+export const PRODUCTS = [
+  { key: 'stl', codes: ['STL'], name: 'Launchers' },
+  { key: 'sgd', codes: ['SGD'], name: 'Garage doors' },
+  { key: 'swd', codes: ['SWD'], name: 'Watertight doors' },
+  { key: 'stc', codes: ['STC'], name: 'Chocks' },
+  { key: 'sl', codes: ['SL'], name: 'Cylinder lifters', parts: 'Cylinder lifter parts' },
+  { key: 'sbl', codes: ['SBL'], name: 'Boarding ladders' },
+  { key: 'shc', codes: ['SHC'], name: 'Helm seat boxes' },
+  { key: 'srl', codes: ['SRL'], name: 'Rotary lifters', parts: 'Rotary lifter parts' },
+  { key: 'sdc', codes: ['SDC'], name: 'Davits', parts: 'Davit parts' },
+  { key: 'st', codes: ['ST', 'SS'], name: 'Watermakers', parts: 'Watermaker accessories' },
+  { key: 'other', codes: [], name: 'Other' },
+];
+const BY_CATEGORY = { 'Cylinder lifters': 'sl', 'Rotary Lifters': 'srl', 'Davits': 'sdc', 'Watermakers': 'st', 'Watermaker accessories': 'st' };
+const BY_CODE = ['stl', 'sgd', 'swd', 'stc', 'sbl', 'shc'].map((k) => PRODUCTS.find((p) => p.key === k));
+
+/** An order's product, and whether it is a part of one: {key, part}. */
+export function productOf(job) {
+  const key = BY_CATEGORY[job?.category]
+    ?? BY_CODE.find((p) => String(job?.inventory_id ?? '').trim().toUpperCase().startsWith(p.codes[0]))?.key
+    ?? 'other';
+  const part = key === 'st' ? job.category === 'Watermaker accessories'
+    : ['sl', 'srl', 'sdc'].includes(key) ? limitedRange(job) === null : false;
+  return { key, part };
+}
+/** The stripe's classes: the product, and paler for a part. */
+export const productClass = (job) => { const p = productOf(job); return `rg-${p.key}${p.part ? ' rg-part' : ''}`; };
 
 /**
  * What one limited range holds in one week: the count, or nothing where it

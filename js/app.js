@@ -36,7 +36,7 @@ import { loadLatestFirst, saveLatestFirst, byLatestChange } from './history-orde
 import { Store, packRows, unpackRows, isNewerImport } from './store.js';
 import { renderPrint, fitWarehouse, renderWatermakers, measure, fitToPage, fitHorizon, pageRule,
          WAREHOUSE_PAPER, renderLanePrint, fitLaneToPage } from './print.js';
-import { renderGantt, closePane as closeGanttPane, dueMark } from './gantt.js';
+import { renderGantt, closePane as closeGanttPane, dueMark, ganttKey } from './gantt.js';
 import { openCapacitySettings } from './capacity-view.js';
 import { balanceColumns } from './print.js';
 import { openItemHistory, logImportChanges, wireChangeRow } from './item-history.js';
@@ -1398,6 +1398,30 @@ function wireControls() {
   }
   ganttToggle('ganttCapacity', 'capacity');
   ganttToggle('ganttAll', 'all');
+  // The key opens under its button, and shuts on a press elsewhere or Escape.
+  // It sits outside the bar, which scrolls sideways on a phone and would cut it off.
+  const keyBtn = $('ganttKey');
+  const keyBox = $('ganttKeyPanel');
+  const showKey = (open) => {
+    keyBox.hidden = !open;
+    keyBtn.setAttribute('aria-expanded', String(open));
+    keyBtn.classList.toggle('on', open);
+    if (!open) return;
+    const at = keyBox.offsetParent?.getBoundingClientRect() ?? { left: 0, top: 0, width: innerWidth };
+    const b = keyBtn.getBoundingClientRect();
+    keyBox.style.top = `${Math.round(b.bottom - at.top + 6)}px`;
+    keyBox.style.left = `${Math.round(Math.max(0, Math.min(b.left - at.left, at.width - keyBox.offsetWidth)))}px`;
+  };
+  keyBtn.addEventListener('click', () => showKey(keyBox.hidden));
+  document.addEventListener('pointerdown', (e) => {
+    if (keyBox.hidden || !(e.target instanceof Element) || e.target.closest('#ganttKey, #ganttKeyPanel')) return;
+    showKey(false);
+  }, true);
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || keyBox.hidden) return;
+    showKey(false);
+    keyBtn.focus();
+  });
   // Every category on the chart shut, or every one open, as on the board.
   $('ganttCollapseAll').addEventListener('click', () => {
     const shut = ganttCats.some((c) => !collapsed.has(`gantt:${c}`));
@@ -2327,12 +2351,13 @@ let ganttCats = [];
 
 function renderGanttView({ arriving = false } = {}) {
   const { weeks, capacity } = state.gantt;
-  // By week runs from this week: there is no finished work to put back, and
-  // no category to shut. Capacity settings goes with the capacity it sets.
+  // By week has no finished work to put back, and no category to shut.
+  // Capacity settings goes with the capacity it sets.
   const all = state.gantt.all && !weeks;
   $('ganttCollapseAll').hidden = weeks;
   $('ganttAll').hidden = weeks;
   $('capacitySettings').hidden = !capacity;
+  $('ganttKeyPanel').replaceChildren(ganttKey({ weeks, capacity, all }));
 
   // "Everything" drops the horizon and puts completed work back, so the chart
   // can show the whole span rather than the printable slice. It scrolls at a

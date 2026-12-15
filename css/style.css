@@ -1744,8 +1744,10 @@ button.linkish:disabled { opacity: .5; cursor: default; }
   position: absolute; top: 6px; height: 18px;
   border-left: 1px solid var(--border); padding-left: 6px;
   font-size: var(--fs-micro); font-weight: 700; letter-spacing: .1em; text-transform: uppercase;
-  color: var(--text3); overflow: hidden; white-space: nowrap;
+  color: var(--text3); overflow: clip; white-space: nowrap;
 }
+/* A month's name stays in view beside the names while any of its weeks is. */
+.g-month > span { position: sticky; left: calc(var(--g-label) + 6px); }
 .g-week {
   position: absolute; bottom: 5px; z-index: 1; box-sizing: border-box; padding-left: 5px;
   overflow: hidden; white-space: nowrap;
@@ -1925,23 +1927,29 @@ button.g-cat { cursor: pointer; }
    One chart laid out two ways, and capacity drawn over either: what each week
    holds against its limits, and the days the workshop is shut. Screen only.
    ========================================================================== */
-/* A product range's colour: the stripe on a tile, and nowhere else. The
-   scheduler's own assignments, toned for each theme. Red, amber and green
-   keep the meanings they have on the rest of the board (Pete, 15 Dec 2026). */
+/* A product's colour: the stripe on a tile, and nowhere else. The scheduler's
+   own, from her workbook's legend, toned for each theme: her white (no fill)
+   is no stripe, her black the theme's ink. Launchers, garage doors and
+   boarding ladders, which she draws with the lifter parts, have their own
+   here; a part is its product's colour, paler, as she draws it. Red, amber
+   and green keep the meanings they have on the rest of the board
+   (Pete, 15 and 16 Dec 2026). */
 :root {
-  --rg-launch: #c9743a; --rg-cylinder: #a6a6a6; --rg-ladder: #e8e6df; --rg-rotary: #70ad47;
-  --rg-davit: #ffc000;  --rg-water: #5b9bd5;    --rg-wateracc: #b8d4f0;
+  --rg-stl: #a48de6; --rg-sgd: #e59ac0; --rg-swd: #c9743a; --rg-stc: #f5f4f0;
+  --rg-sl: #a6a6a6;  --rg-sbl: #46b8a8; --rg-srl: #70ad47; --rg-sdc: #ffc000;
+  --rg-st: #5b9bd5;  --rg-other: #cdb48a;
 }
 @media screen {
   :root[data-theme="workshop"] {
-    --rg-launch: #c65911; --rg-cylinder: #8c8c8c; --rg-ladder: #3c3c38; --rg-rotary: #548235;
-    --rg-davit: #e0a800;  --rg-water: #2e75b6;    --rg-wateracc: #8fbde6;
+    --rg-stl: #6d51c9; --rg-sgd: #c2457f; --rg-swd: #c65911; --rg-stc: #1a1a18;
+    --rg-sl: #8c8c8c;  --rg-sbl: #138a7a; --rg-srl: #548235; --rg-sdc: #e0a800;
+    --rg-st: #2e75b6;  --rg-other: #a88b5a;
   }
 }
-.rg-launch { --rg: var(--rg-launch); }     .rg-cylinder { --rg: var(--rg-cylinder); }
-.rg-ladder { --rg: var(--rg-ladder); }     .rg-rotary { --rg: var(--rg-rotary); }
-.rg-davit { --rg: var(--rg-davit); }       .rg-water { --rg: var(--rg-water); }
-.rg-wateracc { --rg: var(--rg-wateracc); } .rg-none { --rg: var(--border2); }
+.rg-stl { --rg: var(--rg-stl); }   .rg-sgd { --rg: var(--rg-sgd); }   .rg-swd { --rg: var(--rg-swd); }
+.rg-stc { --rg: var(--rg-stc); }   .rg-sl { --rg: var(--rg-sl); }     .rg-sbl { --rg: var(--rg-sbl); }
+.rg-shc { --rg: transparent; }     .rg-srl { --rg: var(--rg-srl); }   .rg-sdc { --rg: var(--rg-sdc); }
+.rg-st { --rg: var(--rg-st); }     .rg-other { --rg: var(--rg-other); }
 
 /* By category or by week: one choice, its two buttons joined. */
 .vb-seg { display: inline-flex; }
@@ -1981,26 +1989,27 @@ button.g-cat { cursor: pointer; }
 }
 .g-load-cell.is-full { background-color: var(--amber-bg); color: var(--amber-text); }
 .g-load-cell.is-over { background-color: var(--red-bg); color: var(--red-text); font-weight: 700; }
+/* A week gone by: its count, and no colour. Its orders are late, and say so. */
+.g-load-cell.is-past { color: var(--text3); font-weight: 400; }
 
 /* ---- By week: a column to a week, a tile to an order ---- */
-.gantt.is-weeks { --g-label: 168px; }
-/* Half a screen: the first column gives a little, so a third week shows. */
-@media (max-width: 1156px) { .gantt.is-weeks { --g-label: 148px; } }
+/* The first column names capacity's lines; below them it is kept clear. With
+   capacity off there is no first column. */
+.gantt.is-weeks { --g-label: 128px; }
+.gantt.is-weeks.no-cap { --g-label: 0px; }
+.gantt.is-weeks.no-cap .g-row { grid-template-columns: minmax(0, 1fr); }
+.gantt.is-weeks.no-cap .g-label { display: none; }
+.gantt.is-weeks .g-wk-gutter { padding: 0; background: var(--ground); }
+.gantt.is-scrolled .g-wk-gutter { box-shadow: inset -1px 0 0 var(--border); }
 .g-scale-row { min-height: 48px; }
 .g-week-dates { margin-left: 6px; }
 .g-cap-row .g-label { font-size: var(--fs-sm); color: var(--text2); }
 .g-cap-row:last-child { padding-bottom: 6px; }
 .g-wk-body { position: relative; padding: 0 1px; }
-.g-wk-cols { position: relative; z-index: 1; display: grid; align-items: start; }
-.g-wk-col { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 0 5px 14px; }
-/* What ended before this week: the first column, kept at the left. */
-.gantt.is-weeks .g-wk-before {
-  display: flex; flex-direction: column; align-items: stretch; gap: 6px;
-  padding: 0 10px 14px 0; background: var(--ground); white-space: normal; overflow: visible;
-}
-.gantt.is-scrolled .g-wk-before { box-shadow: inset -1px 0 0 var(--border); }
-.g-wk-head { display: flex; align-items: baseline; gap: 8px; min-height: 22px; font-size: var(--fs-sm); font-weight: 600; color: var(--text2); }
-.g-wk-head .n { color: var(--text3); font-weight: 400; font-variant-numeric: tabular-nums; }
+.g-wk-cols { position: relative; z-index: 1; display: grid; align-items: stretch; }
+.g-wk-col { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 5px 5px 14px; }
+/* This week, lit the length of its column. */
+.g-wk-col.is-now { background: var(--wash-1); border-radius: var(--radius-inner); }
 
 /* The tile: what it is, its range, its number and hull, who for, and the day
    it is due. The stripe is the range, drawn inside so it keeps the corners. */
@@ -2011,6 +2020,7 @@ button.g-cat { cursor: pointer; }
   box-shadow: inset 4px 0 0 var(--rg);
   font-size: 12px; line-height: 1.35; color: var(--text3);
 }
+.g-tile.rg-part, .k-tile.rg-part { box-shadow: inset 4px 0 0 color-mix(in srgb, var(--rg) 45%, var(--surface)); }
 .gt-name {
   color: var(--text); font-size: 13.5px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden;
@@ -2035,9 +2045,63 @@ button.g-cat { cursor: pointer; }
 
 /* A phone: the first column scrolls away with the weeks. */
 @media screen and (max-width: 760px) {
-  .gantt.is-weeks { --g-label: 150px; }
   .gantt.is-weeks .g-label { position: static; }
+  .gantt.is-weeks .g-month > span { left: 6px; }
+  /* The key's products in one column, the width of a phone. */
+  .g-key .k-products .k-list { grid-auto-flow: row; grid-template-rows: none; }
 }
+
+/* ---- More beyond the box: that edge faded, softly blurred (gantt.js wireEdges) ---- */
+.gantt { isolation: isolate; }
+.g-frame { position: relative; --g-fade: color-mix(in srgb, var(--ground) 72%, transparent); }
+.g-edge {
+  position: absolute; z-index: 1; pointer-events: none;
+  opacity: 0; transition: opacity var(--dur-fast) var(--ease-out);
+  -webkit-backdrop-filter: blur(1.5px); backdrop-filter: blur(1.5px);
+}
+.g-edge.is-on { opacity: 1; }
+.g-frame.has-pane > .g-edge { opacity: 0; }
+.g-edge-left, .g-edge-right { width: 28px; }
+.g-edge-top, .g-edge-bottom { height: 22px; }
+.g-edge-left { background: linear-gradient(to right, var(--g-fade), transparent);
+  -webkit-mask-image: linear-gradient(to right, #000, transparent); mask-image: linear-gradient(to right, #000, transparent); }
+.g-edge-right { background: linear-gradient(to left, var(--g-fade), transparent);
+  -webkit-mask-image: linear-gradient(to left, #000, transparent); mask-image: linear-gradient(to left, #000, transparent); }
+.g-edge-top { background: linear-gradient(to bottom, var(--g-fade), transparent);
+  -webkit-mask-image: linear-gradient(to bottom, #000, transparent); mask-image: linear-gradient(to bottom, #000, transparent); }
+.g-edge-bottom { background: linear-gradient(to top, var(--g-fade), transparent);
+  -webkit-mask-image: linear-gradient(to top, #000, transparent); mask-image: linear-gradient(to top, #000, transparent); }
+
+/* ---- The key: what the colours and marks mean, under its button (app.js) ---- */
+#tabGantt { position: relative; }
+.g-key {
+  position: absolute; z-index: 40; width: max-content; max-width: min(600px, calc(100% - 4px));
+  padding: 12px 16px 14px; background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius-lg); box-shadow: var(--shadow-panel);
+  transform-origin: top left; transition: opacity var(--dur) var(--ease-out), transform var(--dur) var(--ease-out);
+}
+@starting-style { .g-key { opacity: 0; transform: scale(.97); } }
+.g-key[hidden] { display: none; }
+.k-body { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 14px 32px; }
+.k-head { margin: 0 0 8px; font-size: var(--fs-micro); font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--text3); }
+.k-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; }
+.k-products .k-list { grid-auto-flow: column; grid-template-rows: repeat(8, auto); column-gap: 28px; }
+.k-row { display: flex; align-items: center; gap: 8px; font-size: var(--fs-sm); color: var(--text2); white-space: nowrap; }
+.k-code { margin-left: auto; padding-left: 6px; color: var(--text3); font-variant-numeric: tabular-nums; }
+.k-sw { flex: none; box-sizing: border-box; width: 28px; height: 16px; border-radius: 4px; }
+.k-tile { background: var(--surface); border: 1px solid var(--border2); box-shadow: inset 4px 0 0 var(--rg); }
+.k-tile.is-late { border-color: color-mix(in srgb, var(--red-text) 60%, var(--border)); }
+.k-tile.is-due-week { border-color: color-mix(in srgb, var(--amber-text) 60%, var(--border)); }
+.k-tile.is-stock { border-style: dashed; }
+.k-bar { height: 12px; border: 1px solid transparent; border-radius: 3px; }
+.k-bar.is-late { background: var(--red-bg); border-color: var(--red-text); }
+.k-bar.is-due-week { background: var(--amber-bg); border-color: var(--amber-text); }
+.k-bar.is-stock { border-style: dashed; border-color: var(--text3); }
+.k-bar.is-done { background: var(--green-bg); border-color: var(--green); }
+.k-cell { border: 1px solid var(--wash-2); border-radius: 2px; }
+.k-cell.is-full { background-color: var(--amber-bg); border-color: color-mix(in srgb, var(--amber-text) 50%, transparent); }
+.k-cell.is-over { background-color: var(--red-bg); border-color: color-mix(in srgb, var(--red-text) 50%, transparent); }
+.k-cell.is-closed { background-image: repeating-linear-gradient(135deg, var(--wash-2) 0 3px, transparent 3px 9px); border-color: var(--border); }
 
 /* ---- Capacity settings ---- */
 .cap-set { border: 0; padding: 0; margin: 0 0 20px; min-width: 0; }

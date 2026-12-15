@@ -471,6 +471,7 @@
         <button class="mini" id="ganttCollapseAll">Collapse all</button>
         <button class="mini" id="ganttCapacity" aria-pressed="true">Capacity</button>
         <button class="mini" id="ganttAll" aria-pressed="false">Show everything</button>
+        <button class="mini" id="ganttKey" aria-expanded="false" aria-controls="ganttKeyPanel">Key</button>
         <button class="mini manager-only" id="capacitySettings">Capacity settings</button>
         <span class="held-note">Latest board not yet loaded</span>
         </span>
@@ -478,6 +479,7 @@
         <span class="hint" id="ganttCount"></span>
         </span>
       </div>
+      <div class="g-key" id="ganttKeyPanel" role="region" aria-label="Key" hidden></div>
       <div id="gantt"></div>
     </section>
 

@@ -137,18 +137,19 @@ const inOrder = (a, b) => rank(a) - rank(b)
   || String(a.prod_no ?? '').localeCompare(String(b.prod_no ?? ''));
 
 /**
- * Every week from this one, with what it holds.
+ * Every week from this one, with what it holds; or, `back`, from the week the
+ * oldest order on the board ended in.
  *
  * @param {Array} jobs       board jobs; hidden, finished and other lanes are left out here
  * @param {object} stored    settings/board's `capacity`, as stored
- * @param {{asOf, minWeeks, maxWeeks}} opts
- * @returns {{settings, weeks, earlier, later, undated, months, count}}
- *   `earlier` holds the orders that ended before this week began, `later`
- *   those past the last week drawn, `undated` those with no end date.
+ * @param {{asOf, minWeeks, maxWeeks, back}} opts  the weeks counted from this one
+ * @returns {{settings, first, now, weeks, earlier, later, undated, months, count}}
+ *   `now` is this week's place among the weeks. `earlier` holds the orders
+ *   that ended before the first week drawn, `later` those past the last,
+ *   `undated` those with no end date.
  */
-export function capacityWeeks(jobs, stored, { asOf, minWeeks = 8, maxWeeks = 53 } = {}) {
+export function capacityWeeks(jobs, stored, { asOf, minWeeks = 8, maxWeeks = 53, back = false } = {}) {
   const settings = normaliseCapacity(stored);
-  const first = mondayOf(asOf);
   const blank = () => ({ jobs: [], used: Object.fromEntries(LIMITED.map((r) => [r.key, 0])), other: 0, total: 0 });
   const earlier = blank();
   const later = blank();
@@ -156,21 +157,25 @@ export function capacityWeeks(jobs, stored, { asOf, minWeeks = 8, maxWeeks = 53 
   const buckets = [];
 
   const counted = capacityJobs(jobs);
-  for (const job of counted) {
-    const e = toDateOnly(job.end_date ?? job.due_date);
-    if (!e) { undated.push(job); continue; }
+  const ends = counted.map((job) => toDateOnly(job.end_date ?? job.due_date));
+  let first = mondayOf(asOf);
+  if (back) for (const e of ends) if (e && utc(e) < utc(first)) first = mondayOf(e);
+  const now = Math.round(daysBetween(first, mondayOf(asOf)) / 7);
+  counted.forEach((job, k) => {
+    const e = ends[k];
+    if (!e) { undated.push(job); return; }
     const n = Math.floor(daysBetween(first, e) / 7);
-    const b = n < 0 ? earlier : n >= maxWeeks ? later : (buckets[n] ??= blank());
+    const b = n < 0 ? earlier : n >= now + maxWeeks ? later : (buckets[n] ??= blank());
     const range = limitedRange(job);
     b.jobs.push({ ...job, range, past: utc(e) < utc(asOf) });
     b.total += 1;
     if (!range) b.other += 1;
     else b.used[range] += LIMITED.find((r) => r.key === range).byDays ? watermakerDaysFor(job.inventory_id, settings) : 1;
-  }
+  });
   for (const b of [earlier, later, ...buckets]) b?.jobs.sort(inOrder);
 
   const limited = LIMITED.filter((r) => settings.limits[r.key] !== null);
-  const count = Math.min(maxWeeks, Math.max(minWeeks, buckets.length));
+  const count = now + Math.min(maxWeeks, Math.max(minWeeks, buckets.length - now));
   const weeks = [];
   const months = [];
   for (let i = 0; i < count; i++) {
@@ -199,7 +204,8 @@ export function capacityWeeks(jobs, stored, { asOf, minWeeks = 8, maxWeeks = 53 
       iso: isoWeek(monday),
       month: { y: thursday.y, m: thursday.m },
       newMonth,
-      thisWeek: i === 0,
+      thisWeek: i === now,
+      past: i < now,
       openDays,
       closed,
       over,
@@ -207,13 +213,18 @@ export function capacityWeeks(jobs, stored, { asOf, minWeeks = 8, maxWeeks = 53 
     });
   }
 
-  return { settings, first, weeks, earlier, later, undated, months, count: counted.length };
+  return { settings, first, now, weeks, earlier, later, undated, months, count: counted.length };
 }
 
-/** How one limited cell of a week stands: 'over', 'full', 'free', or 'none' with no limit set. */
+/**
+ * How one limited cell of a week stands: 'over', 'full', 'free', or 'none'
+ * with no limit set. A week gone by is 'past', whatever it holds: its orders
+ * are late, which their own marks say, and no limit is left to plan against.
+ */
 export function cellState(week, key, settings) {
   const limit = settings.limits[key];
   const used = week.used[key];
+  if (week.past) return week.closed && !used ? 'closed' : 'past';
   if (week.closed) return used > 0 ? 'over' : 'closed';
   if (limit === null) return 'none';
   return used > limit ? 'over' : used === limit ? 'full' : 'free';
