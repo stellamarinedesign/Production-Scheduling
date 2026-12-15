@@ -1958,7 +1958,9 @@ button.g-cat { cursor: pointer; }
 /* At its limit, and past it. A closed week holds nothing, so any order in it is past. */
 .cap td.is-full { background: var(--amber-bg); color: var(--amber-text); font-weight: 600; }
 .cap td.is-over { background: var(--red-bg); color: var(--red-text); font-weight: 700; }
-.cap .st-free { color: var(--green-text); }
+/* Free is how most weeks stand, so it is said quietly: the colour is kept for
+   the weeks that want a look. */
+.cap .st-free { color: var(--text3); }
 .cap .st-full { color: var(--amber-text); font-weight: 600; }
 .cap .st-over { color: var(--red-text); font-weight: 700; }
 .cap .st-closed { color: var(--text3); }
