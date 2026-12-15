@@ -37,6 +37,7 @@ import { Store, packRows, unpackRows, isNewerImport } from './store.js';
 import { renderPrint, fitWarehouse, renderWatermakers, measure, fitToPage, fitHorizon, pageRule,
          WAREHOUSE_PAPER, renderLanePrint, fitLaneToPage } from './print.js';
 import { renderGantt, closePane as closeGanttPane } from './gantt.js';
+import { renderCapacity, renderCalendar, openCapacitySettings, countWords } from './capacity-view.js';
 import { balanceColumns } from './print.js';
 import { openItemHistory, logImportChanges, wireChangeRow } from './item-history.js';
 import { createReview } from './import-review.js';
@@ -1345,6 +1346,7 @@ function wireControls() {
     const cap = t[0].toUpperCase() + t.slice(1);
     $(`tab${cap}Btn`).addEventListener('click', () => { if (state.importPage) showImportPage(false); showTab(t); });
   }
+  $('capacitySettings').addEventListener('click', editCapacity);
   wireBoardShell();
   $('importNav').addEventListener('click', () => showImportPage(true));
   $('boardNav').addEventListener('click', () => showImportPage(false));
@@ -1442,7 +1444,7 @@ async function setBoardSetting(id, patch) {
   }
 }
 
-const TABS = ['edit', 'gantt', 'internal', 'tm', 'print', 'hidden', 'excluded'];
+const TABS = ['edit', 'gantt', 'capacity', 'calendar', 'internal', 'tm', 'print', 'hidden', 'excluded'];
 
 /** The print sheet each content tab corresponds to. Gantt has no sheet. */
 const SHEET_FOR_TAB = { edit: 'production', internal: 'internal', tm: 'tm' };
@@ -1475,6 +1477,7 @@ function showTab(which) {
   // both are drawn on arrival rather than on rebuild.
   if (which === 'gantt') renderGanttView({ arriving: true });
   else closeGanttPane();
+  renderWeeksView();
   // The print host cannot be measured while it is off-canvas, so the sheet is
   // drawn on arrival rather than on rebuild.
   if (which === 'print') renderPrintSheet();
@@ -1669,6 +1672,7 @@ function redraw() {
   else renderWaterPage();
   renderFitStatus();
   renderGanttView();
+  renderWeeksView();
   renderLane('internal');
   renderLane('tm');
   for (const lane of Object.keys(HISTORY_HOST)) renderHistory(lane);
@@ -2312,6 +2316,30 @@ function renderGanttView({ arriving = false } = {}) {
     + (g.overdue ? ` · ${g.overdue} past due` : '')
     + (g.dueThisWeek ? ` · ${g.dueThisWeek} due this week` : '')
     + (done ? ` · ${done} completed` : '');
+}
+
+/**
+ * Capacity and Calendar: the weeks ahead, from the orders the Gantt draws.
+ * Only the one on screen is drawn; each is drawn on arrival and on rebuild.
+ */
+function renderWeeksView() {
+  if (!state.board || (state.tab !== 'capacity' && state.tab !== 'calendar')) return;
+  const draw = state.tab === 'capacity' ? renderCapacity : renderCalendar;
+  const layout = draw($(state.tab), state.board.jobs, state.settings.capacity, { asOf: today() });
+  $(`${state.tab}Count`).textContent = countWords(layout);
+}
+
+/** The limits and closures are every manager's: saved to the shared settings, and redrawn. */
+function editCapacity() {
+  if (!Auth.isManager || isHeld()) return;
+  openCapacitySettings(state.settings.capacity, {
+    onSave: async (capacity) => {
+      try { await Store.saveSettings({ capacity }); } catch (e) { return failure('Not saved', e); }
+      state.settings.capacity = capacity;
+      renderWeeksView();
+      return null;
+    },
+  });
 }
 
 /** The Gantt's Collapse all reads what it would do, as the board's does. */

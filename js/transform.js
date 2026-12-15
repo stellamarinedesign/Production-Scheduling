@@ -868,6 +868,9 @@ export function buildBoard(rows, opts = {}) {
       // code that is not.
       part_order: itemOverride?.partOrder ?? isPartOrder(inv),
       part_order_manual: itemOverride?.partOrder != null,
+      // The ERP's Lot/Serial Class: which range's unit this is, or that it is
+      // not tracked. Blank on an import from before the board kept the column.
+      lot_class: text(r['Lot/Serial Class']).toUpperCase(),
       qty: Number(r['Qty. to Produce']) || 1,
       // Background fields — captured, not displayed on the printed board:
       item_description: text(r['Item Description']),
