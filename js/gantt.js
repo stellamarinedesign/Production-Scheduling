@@ -192,7 +192,7 @@ export function ganttLayout(jobs, { asOf = todayDate(), scaleFromAll = false } =
     const nextMonth = cursor.m === 12 ? { y: cursor.y + 1, m: 1, d: 1 } : { y: cursor.y, m: cursor.m + 1, d: 1 };
     const stop = utc(nextMonth) < utc(end) ? nextMonth : end;
     months.push({
-      label: `${MONTHS[cursor.m - 1]} ${String(cursor.y).slice(2)}`,
+      label: `${MONTHS[cursor.m - 1]} ${String(cursor.y).slice(2)}`, m: cursor.m,
       leftPct: pct(cursor),
       widthPct: ((daysBetween(cursor, stop)) / totalDays) * 100,
     });
@@ -653,6 +653,22 @@ function scrollToToday(chart) {
   return true;
 }
 
+// ---- THE MONTHS, BANDED --------------------------------------------------------
+// Every other month is banded the length of the chart, as a table bands its
+// columns. The even months (Feb, Apr ... Dec) take the band, so a month keeps it
+// however far the chart reaches back. It is one image across the scale, which
+// the scale and each card draw, and the patches of the row's colour, the dates
+// and a stock bar, from where each sits (style.css, --g-mbands and --g-at).
+function monthBands(months) {
+  const at = (x) => +x.toFixed(4);
+  const stops = months.filter((m) => m.m % 2 === 0).map((m) => {
+    const l = at(m.leftPct);
+    const r = at(m.leftPct + m.widthPct);
+    return `transparent ${l}%, var(--wash-1) ${l}% ${r}%, transparent ${r}%`;
+  });
+  return stops.length ? `linear-gradient(to right, ${stops.join(', ')})` : 'none';
+}
+
 // ---- THE SCALE --------------------------------------------------------------
 
 /**
@@ -712,6 +728,7 @@ function drawByCategory(g, {
   chart.style.setProperty('--g-days', String(g.totalDays));
   chart.style.setProperty('--g-px', `${pxPerDay ?? MIN_PX_PER_DAY}px`);
   chart.style.setProperty('--g-weeks', String(g.weeks.length));
+  chart.style.setProperty('--g-mbands', monthBands(g.months));
   const onChart = g.todayPct != null && g.todayPct >= 0 && g.todayPct <= 100;
   const weekPct = (7 / g.totalDays) * 100;
 
@@ -734,6 +751,7 @@ function drawByCategory(g, {
       + `${r.clippedStart ? ' clip-start' : ''}${r.clippedEnd ? ' clip-end' : ''}`);
     bar.style.left = `${r.leftPct}%`;
     bar.style.width = `${r.widthPct}%`;
+    if (r.is_stock) bar.style.setProperty('--g-at', `${-r.leftPct}cqw 0`);
     bar.title = `${r.prod_no} — ${jobTitle(r)}`
       + `\n${r.span}  (${r.days} ${r.days === 1 ? 'day' : 'days'})`
       + `${r.is_stock ? '\nStock build — no committed date' : ''}`
@@ -820,9 +838,14 @@ function drawByCategory(g, {
         // The dates sit outside the bar so a short job is still readable, on
         // whichever side has room: past the right edge they widened the page.
         const tag = el('div', 'g-dates', r.span);
-        if (r.leftPct + r.widthPct > DATES_FIT && r.leftPct > 100 - DATES_FIT) tag.style.right = `calc(${100 - r.leftPct}% + 4px)`;
-        else if (r.leftPct + r.widthPct > DATES_FIT) tag.hidden = true;
-        else tag.style.left = `calc(${r.leftPct + r.widthPct}% + 4px)`;
+        if (r.leftPct + r.widthPct > DATES_FIT && r.leftPct > 100 - DATES_FIT) {
+          tag.style.right = `calc(${100 - r.leftPct}% + 4px)`;
+          tag.style.setProperty('--g-at', `right calc(${r.leftPct - 100}cqw - 4px) top 0`);
+        } else if (r.leftPct + r.widthPct > DATES_FIT) tag.hidden = true;
+        else {
+          tag.style.left = `calc(${r.leftPct + r.widthPct}% + 4px)`;
+          tag.style.setProperty('--g-at', `calc(${-(r.leftPct + r.widthPct)}cqw - 4px) 0`);
+        }
         track.append(tag);
 
         row.append(track);
@@ -866,7 +889,7 @@ function drawByWeek(ctx) {
 
   let i = 0;
   const months = lay.months.map((m) => {
-    const band = { label: `${MONTHS[m.m - 1]} ${String(m.y).slice(2)}`, leftPct: at(i), widthPct: at(m.weeks) };
+    const band = { label: `${MONTHS[m.m - 1]} ${String(m.y).slice(2)}`, m: m.m, leftPct: at(i), widthPct: at(m.weeks) };
     i += m.weeks;
     return band;
   });
@@ -875,6 +898,7 @@ function drawByWeek(ctx) {
     closed: Boolean(capacity) && w.closed,
   }));
   const shut = capacity ? shutBands(lay.settings.closures, lay.first, n * 7) : [];
+  chart.style.setProperty('--g-mbands', monthBands(months));
 
   // The head stays at the top: the scale, and under it what each limited
   // range holds each week.

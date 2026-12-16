@@ -1742,11 +1742,20 @@ button.linkish:disabled { opacity: .5; cursor: default; }
 .g-label .g-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .g-label .part-chip { flex: none; margin-left: 0; }
 
+/* EVERY OTHER MONTH BANDED the length of the chart, in the week lines' tint:
+   one image across the scale (gantt.js monthBands). The scale and the capacity
+   under it draw it, and each category's head and rows; so do the patches of the
+   row's colour, the dates and a stock bar, from where each sits on the track
+   (--g-at), so none shows as a box. Never in the names' column. */
+.gantt { --g-mbands: none; }
+.g-track { container-type: inline-size; }
+
 /* The scale, at the top of the box on the page's ground: the months, and
    each week by its number, this week's in today's red. */
 .g-head {
   position: sticky; top: 0; z-index: 6; min-height: 48px; padding: 0 1px;
-  background: var(--ground); border-bottom: 1px solid var(--border); margin-bottom: 12px;
+  background: var(--g-mbands) calc(var(--g-label) + 1px) 0 / calc(100% - var(--g-label) - 2px) 100% no-repeat, var(--ground);
+  border-bottom: 1px solid var(--border); margin-bottom: 12px;
 }
 .g-head .g-label { z-index: 7; background: var(--ground); }
 .g-scale { position: relative; }
@@ -1773,8 +1782,12 @@ button.linkish:disabled { opacity: .5; cursor: default; }
   position: relative; margin-bottom: 16px;
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg);
 }
-.g-card-head { display: flex; align-items: center; min-height: 48px; box-shadow: inset 0 -2px 0 var(--red); }
-.g-card.is-collapsed .g-card-head { box-shadow: none; }
+.g-card-head {
+  display: flex; align-items: center; min-height: 48px; box-shadow: inset 0 -2px 0 var(--red);
+  background: var(--g-mbands) var(--g-label) 0 / calc(100% - var(--g-label)) calc(100% - 2px) no-repeat;
+  border-radius: calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px) 0 0;
+}
+.g-card.is-collapsed .g-card-head { box-shadow: none; background-size: calc(100% - var(--g-label)) 100%; border-radius: calc(var(--radius-lg) - 1px); }
 .g-card { --g-line: var(--red); }
 .g-card.is-collapsed { --g-line: transparent; }
 .g-cat {
@@ -1795,9 +1808,11 @@ button.g-cat { cursor: pointer; }
 .g-body { position: relative; }
 .g-grid {
   position: absolute; top: 0; bottom: 0; left: var(--g-label); right: 0; z-index: 0; pointer-events: none;
-  background-image: linear-gradient(to right, var(--wash-1) 0 1px, transparent 1px);
-  background-size: calc(100% / var(--g-weeks)) 100%;
+  background-image: linear-gradient(to right, var(--wash-1) 0 1px, transparent 1px), var(--g-mbands);
+  background-size: calc(100% / var(--g-weeks)) 100%, 100% 100%;
+  background-repeat: repeat, no-repeat;
 }
+.g-card .g-grid { border-bottom-right-radius: calc(var(--radius-lg) - 1px); }
 /* Today's line runs over the week lines and under the bars and their dates, so
    it never crosses words: it shows in the gaps between bars. */
 .g-today {
@@ -1871,7 +1886,10 @@ button.g-cat { cursor: pointer; }
 .g-bar.is-due-week .g-bar-text { color: var(--amber-text); }
 .g-row.is-due-week .g-name { color: var(--amber-text); }
 /* Stock has no committed date, so it does not read like a commitment: dashed. */
-.g-bar.is-stock { background: var(--g-row-bg, var(--surface)); border-style: dashed; border-color: var(--text3); color: var(--text3); }
+.g-bar.is-stock {
+  background: var(--g-mbands) var(--g-at, 0 0) / 100cqw 100% no-repeat border-box, var(--g-row-bg, var(--surface));
+  border-style: dashed; border-color: var(--text3); color: var(--text3);
+}
 .g-bar.is-stock .g-bar-text { color: var(--text3); }
 .g-bar.is-stock.is-overdue { border-color: var(--red-text); color: var(--red-text); }
 .g-bar.is-stock.is-overdue .g-bar-text { color: var(--red-text); }
@@ -1904,7 +1922,8 @@ button.g-cat { cursor: pointer; }
 
 .g-dates {
   position: absolute; top: 50%; transform: translateY(-50%); z-index: 2;
-  padding: 2px 4px; border-radius: 3px; background: var(--g-row-bg, var(--surface));
+  padding: 2px 4px; border-radius: 3px;
+  background: var(--g-mbands) var(--g-at, 0 0) / 100cqw 100% no-repeat, var(--g-row-bg, var(--surface));
   font-size: 12px; color: var(--text3); white-space: nowrap;
   font-variant-numeric: tabular-nums; pointer-events: none;
 }
