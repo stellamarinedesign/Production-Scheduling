@@ -2124,7 +2124,10 @@ button.g-cat { cursor: pointer; }
   -webkit-mask-image: linear-gradient(to top, #000, transparent); mask-image: linear-gradient(to top, #000, transparent); }
 
 /* ---- The key: what the colours and marks mean, under its button (app.js) ---- */
-#tabGantt { position: relative; }
+/* Only while the Gantt shows. Put away it is .offstage, out of the page's flow;
+   an id here outranked that, and the hidden chart kept its height in the page,
+   pushing Print and the views after it a screen down. */
+#tabGantt:not(.offstage) { position: relative; }
 .g-key {
   position: absolute; z-index: 40; width: max-content; max-width: min(600px, calc(100% - 4px));
   padding: 12px 16px 14px; background: var(--surface); border: 1px solid var(--border);
