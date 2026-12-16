@@ -312,8 +312,8 @@ function showPane({ r, row, bar, chart, canvas, content }) {
 // top and its names at the left. The box is as tall as the window under the bar
 // it docks beneath (the view's own, with the count and the options), so the
 // page scrolls what is above that bar away and the chart has the rest of the
-// screen. Until the box is all in view, or its bar is up at the top, the page
-// scrolls and the chart does not: a swipe on the chart brings it up first.
+// screen. On a touch screen, until the box is all in view or its bar is up at
+// the top, the page scrolls and the chart does not: a swipe brings it up first.
 const docks = new WeakMap();      // a chart, and the bar it docks beneath
 function fitHeight(chart, dock) {
   if (dock) docks.set(chart, dock);
@@ -334,57 +334,89 @@ function settle(chart) {
   chart.classList.toggle('is-below', chart.scrollHeight > chart.clientHeight && toDock(chart) > 1);
 }
 
-// ---- the wheel, over the chart ------------------------------------------------
-// The browser gives a turn of the wheel to one scroller, the page or the chart,
-// and keeps to it until the pointer moves: at the end of one the wheel stopped
-// dead, however far the other had to go. Over the chart the two are scrolled
-// here, as one: down, the page until the chart docks, then the chart, then the
-// page beneath it; up, the chart to its top, then the page (the page first
-// while the chart is not yet up). A turn the browser began elsewhere is the
-// browser's, on the page; once the page is at its end, the chart takes the
-// rest. Sideways, with Shift, or with Ctrl (zoom), the wheel is the browser's.
-const heading = new WeakMap();    // a scroller, and where its glide is going
-const from = (el) => {
-  const h = heading.get(el);
-  return h && performance.now() < h.until ? h.to : el.scrollTop;
-};
-function glide(el, top, smooth) {
-  heading.set(el, { to: top, until: smooth ? performance.now() + 450 : 0 });
-  el.scrollTo({ top, behavior: smooth ? 'smooth' : 'instant' });
+// ---- the wheel ------------------------------------------------------------------
+// What the pointer is over scrolls: over the chart the chart, over the rest of
+// its view the page. Once that one is at its end the rest of the turn goes on
+// to the other, so a turn never stops dead while the other has further to go
+// (the browser keeps a whole turn to the one scroller it began on). Over the
+// chart the turn is followed here, each scroller easing toward where the wheel
+// has sent it: a notch moves that mark on and the scroller keeps its pace. A
+// smooth scrollTo set off again from rest at every notch, so it crawled while
+// the wheel turned and lurched once it stopped. Over the page the browser
+// scrolls it, and the chart is moved only once the page is at its end.
+// Sideways, with Shift, or with Ctrl (zoom), the wheel is the browser's.
+const runs = new Map();           // a scroller, and where it is easing to
+const EASE_MS = 50;               // most of the way there in three of these
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+const room = (el) => el.scrollHeight - el.clientHeight;
+const mark = (el) => runs.get(el)?.to ?? el.scrollTop;
+// How far a scroller can still go the way the wheel turns.
+const ahead = (el, dy) => (dy > 0 ? room(el) - mark(el) : mark(el));
+function ease(el, by, smooth) {
+  let run = runs.get(el);
+  // Moved by something else meanwhile, its scrollbar say: on from where it is.
+  if (run && Math.abs(el.scrollTop - run.set) > 2) { runs.delete(el); run = null; }
+  const to = Math.max(0, Math.min(room(el), (run ? run.to : el.scrollTop) + by));
+  if (run) { run.to = to; return; }
+  if (!smooth) { el.scrollTop = to; return; }
+  run = { to, at: el.scrollTop, set: el.scrollTop, t: performance.now() };
+  runs.set(el, run);
+  const step = (now) => {
+    if (runs.get(el) !== run) return;
+    if (Math.abs(el.scrollTop - run.set) > 2) { runs.delete(el); return; }
+    run.at += (run.to - run.at) * (1 - Math.exp(-Math.max(0, now - run.t) / EASE_MS));
+    run.t = now;
+    if (Math.abs(run.to - run.at) < 0.5) run.at = run.to;
+    el.scrollTop = run.at;
+    run.set = el.scrollTop;
+    if (run.at === run.to) runs.delete(el);
+    else requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+// Whether the pointer is over something in the view that scrolls itself, a
+// panel say: that is the browser's.
+function inOther(t, view) {
+  for (let n = t; n && n !== view; n = n.parentElement) {
+    if (n.scrollHeight > n.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(n).overflowY)) return true;
+  }
+  return false;
 }
 function onWheel(e) {
-  const chart = e.currentTarget;
   if (e.ctrlKey || e.shiftKey || !e.deltaY || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
-  const cMax = chart.scrollHeight - chart.clientHeight;
-  if (cMax < 1) return;
+  const view = e.currentTarget;
+  const chart = view.classList.contains('gantt') ? view : view.querySelector('.gantt');
+  if (!chart || room(chart) < 1) return;
+  const t = e.target instanceof Element ? e.target : null;
+  const over = Boolean(t && chart.contains(t));
+  if (!over && (!t || inOther(t, view))) return;
   const page = document.scrollingElement;
-  const pMax = page.scrollHeight - page.clientHeight;
   const unit = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? chart.clientHeight : 1;
   const dy = e.deltaY * unit;
-  // A notch of a wheel glides, as the browser's own does; a touchpad's many
+  // A notch of a wheel eases, as the browser's own does; a touchpad's many
   // small steps are followed as they come.
-  const smooth = Math.abs(dy) >= 50 && !matchMedia('(prefers-reduced-motion: reduce)').matches;
-  if (!e.cancelable) {
-    if (dy > 0 ? page.scrollTop < pMax - 1 : page.scrollTop > 1) return;
-    glide(chart, Math.max(0, Math.min(cMax, from(chart) + dy)), smooth);
+  const smooth = Math.abs(dy) >= 50 && !reduced.matches;
+  // Over the rest of the view, or a turn the browser began there: the page is
+  // the browser's, and the chart takes the turn once the page is at its end.
+  if (!over || !e.cancelable) {
+    if (ahead(page, dy) >= 1) return;
+    if (e.cancelable) e.preventDefault();
+    ease(chart, dy, smooth);
     return;
   }
   e.preventDefault();
   if (e.deltaX) chart.scrollLeft += e.deltaX * unit;
-  const dock = page.scrollTop + toDock(chart);
-  const was = new Map([[page, from(page)], [chart, from(chart)]]);
-  const to = new Map(was);
-  const legs = dy > 0 ? [[page, Math.min(dock, pMax)], [chart, cMax], [page, pMax]]
-    : to.get(page) >= dock - 1 ? [[chart, 0], [page, 0]] : [[page, 0], [chart, 0]];
-  let rest = dy;
-  for (const [el, end] of legs) {
-    const at = to.get(el);
-    const step = dy > 0 ? Math.min(rest, Math.max(0, end - at)) : Math.max(rest, Math.min(0, end - at));
-    to.set(el, at + step);
-    rest -= step;
-    if (Math.abs(rest) < 0.5) break;
-  }
-  for (const [el, top] of to) if (Math.abs(top - was.get(el)) >= 0.5) glide(el, top, smooth);
+  const mine = Math.sign(dy) * Math.min(Math.abs(dy), Math.max(0, ahead(chart, dy)));
+  if (Math.abs(mine) >= 0.5) ease(chart, mine, smooth);
+  if (Math.abs(dy - mine) >= 0.5) ease(page, dy - mine, smooth);
+}
+// One listener a view: the chart in it is drawn again at every edit.
+const wheeled = new WeakSet();
+function wireWheel(chart) {
+  const view = docks.get(chart)?.parentElement ?? chart;
+  if (wheeled.has(view)) return;
+  wheeled.add(view);
+  view.addEventListener('wheel', onWheel, { passive: false });
 }
 /** Fit the chart in a host again, once what is above it has changed (its count). */
 export function fitGantt(host) {
@@ -487,7 +519,7 @@ export function renderGantt(host, jobs, opts = {}) {
   frame.append(chart);
   host.append(frame);
   fitHeight(chart, dock);
-  chart.addEventListener('wheel', onWheel, { passive: false });
+  wireWheel(chart);
 
   // The names at the left gain an edge once the chart can slide under them.
   const edge = () => chart.classList.toggle('is-scrolled', chart.scrollLeft > 0);
