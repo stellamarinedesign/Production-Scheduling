@@ -1782,12 +1782,8 @@ button.linkish:disabled { opacity: .5; cursor: default; }
   position: relative; margin-bottom: 16px;
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg);
 }
-.g-card-head {
-  display: flex; align-items: center; min-height: 48px; box-shadow: inset 0 -2px 0 var(--red);
-  background: var(--g-mbands) var(--g-label) 0 / calc(100% - var(--g-label)) calc(100% - 2px) no-repeat;
-  border-radius: calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px) 0 0;
-}
-.g-card.is-collapsed .g-card-head { box-shadow: none; background-size: calc(100% - var(--g-label)) 100%; border-radius: calc(var(--radius-lg) - 1px); }
+.g-card-head { display: flex; align-items: center; min-height: 48px; box-shadow: inset 0 -2px 0 var(--red); }
+.g-card.is-collapsed .g-card-head { box-shadow: none; }
 .g-card { --g-line: var(--red); }
 .g-card.is-collapsed { --g-line: transparent; }
 .g-cat {
@@ -2030,6 +2026,15 @@ button.g-cat { cursor: pointer; }
 /* What a range holds each week, on its own line: the count, in amber at its
    limit and red past it. The name gives way before the count does. */
 .g-card-head.has-load { display: grid; grid-template-columns: var(--g-label) minmax(0, 1fr); }
+/* Its months banded behind the counts only, where the title holds the names'
+   column and covers what slides under it: a head with no counts (capacity off,
+   or a range with no limit) is not banded, or it would run on behind the title.
+   Clear of the red line, inside the card's corners. */
+.g-card-head.has-load {
+  background: var(--g-mbands) var(--g-label) 0 / calc(100% - var(--g-label)) calc(100% - 2px) no-repeat;
+  border-radius: calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px) 0 0;
+}
+.g-card.is-collapsed .g-card-head.has-load { background-size: calc(100% - var(--g-label)) 100%; border-radius: calc(var(--radius-lg) - 1px); }
 .g-card-head.has-load .g-cat { width: 100%; min-width: 0; background: var(--surface); box-shadow: inset 0 -2px 0 var(--g-line); }
 .g-card-head.has-load .g-cat h2 { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .g-card-head.has-load .g-cat .n { flex: none; }
@@ -2061,11 +2066,21 @@ button.g-cat { cursor: pointer; }
 .g-week-dates { margin-left: 6px; }
 .g-cap-row .g-label { font-size: var(--fs-sm); color: var(--text2); }
 .g-cap-row:last-child { padding-bottom: 6px; }
+/* ...and its name covers that space too, down to the head's line, so nothing
+   sliding under the names shows beneath them. Its words stay where they were. */
+.g-cap-row:last-child > .g-label { margin-bottom: -6px; padding-bottom: 6px; }
 .g-wk-body { position: relative; padding: 0 1px; }
 .g-wk-cols { position: relative; z-index: 1; display: grid; align-items: stretch; }
 .g-wk-col { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 5px 5px 14px; }
-/* This week, lit the length of its column. */
-.g-wk-col.is-now { background: var(--wash-1); border-radius: var(--radius-inner); }
+/* This week: today's red line down its left edge (gantt.js drawByWeek), from
+   beside its number, under the months, down through the capacity; and from the
+   head's line down the columns, across the gap between, so it reads as one.
+   Its tiles sit 5px inside the edge, so it never crosses one. No column lit. */
+.g-head > .g-today, .g-wk-body > .g-today {
+  left: calc(1px + var(--g-label) + (100% - 2px - var(--g-label)) * var(--at) / 100);
+}
+.g-head > .g-today { top: 26px; bottom: -1px; }
+.g-wk-body > .g-today { top: -13px; }        /* the head's 12px margin and its line */
 
 /* The tile: what it is, its range, its number and hull, who for, and the day
    it is due. The stripe is the range, drawn inside so it keeps the corners. */

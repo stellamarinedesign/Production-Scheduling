@@ -899,6 +899,16 @@ function drawByWeek(ctx) {
   }));
   const shut = capacity ? shutBands(lay.settings.closures, lay.first, n * 7) : [];
   chart.style.setProperty('--g-mbands', monthBands(months));
+  // This week is marked as by category, with today's red line, down its left
+  // edge: from beside its number, through the capacity and down the columns.
+  // A week's tiles sit inside its edge, so the line never crosses one.
+  const nowAt = lay.weeks.findIndex((w) => w.thisWeek);
+  const nowLine = () => {
+    const x = el('div', 'g-today');
+    x.style.setProperty('--at', String(at(nowAt)));
+    x.setAttribute('aria-hidden', 'true');
+    return x;
+  };
 
   // The head stays at the top: the scale, and under it what each limited
   // range holds each week.
@@ -920,6 +930,7 @@ function drawByWeek(ctx) {
       top.append(row);
     }
   }
+  if (nowAt >= 0) top.append(nowLine());
   canvas.append(top);
 
   const tile = (j) => {
@@ -947,6 +958,7 @@ function drawByWeek(ctx) {
   const body = el('div', 'g-wk-body');
   body.append(el('div', 'g-grid'));
   for (const x of shut) body.append(shutBand(x, 'g-shut'));
+  if (nowAt >= 0) body.append(nowLine());
   const row = el('div', 'g-row');
   // Under the names over capacity the column is kept clear, so each week's
   // tiles stay under its number as the weeks slide beneath.
