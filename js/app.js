@@ -3245,9 +3245,13 @@ function laneRow(j, lane) {
   if (Auth.isManager && j.label !== j.base_label) name.append(el('span', 'edited', 'EDITED'));
   row.append(name);
 
-  row.append(el('span', 'who', lane === 'tm'
-    ? (j.customer_display + (j.project ? ` \u00b7 ${j.project}` : ''))
-    : j.inventory_id));
+  // Who a T&M job is for: the customer, the sales order behind it, and the
+  // project (17 Dec 2026). Workshop jobs have neither number.
+  const who = el('span', 'who', lane === 'tm'
+    ? [j.customer_display, j.sales_order, j.project].filter(Boolean).join(' \u00b7 ')
+    : j.inventory_id);
+  if (lane === 'tm') who.title = who.textContent;   // the column can cut it short
+  row.append(who);
 
   // Age, not a due date. `unscheduled` means the ERP stamped start and end the
   // same day, which is every T&M row in the export - "9 months" is true,
