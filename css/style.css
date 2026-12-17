@@ -612,7 +612,7 @@ button.hull.is-empty::before { content: 'Add hull'; opacity: .45; }
 /* When the order was entered in the ERP: a manager's column, never printed.
    Where it gives way, the row's folded controls carry it as a note. */
 .job .created, .lane-row .created { color: var(--text3); font-variant-numeric: tabular-nums; font-size: var(--fs-sm); }
-.created-note { font-size: var(--fs-sm); color: var(--text3); font-variant-numeric: tabular-nums; }
+.created-note, .so-note { font-size: var(--fs-sm); color: var(--text3); font-variant-numeric: tabular-nums; }
 .job .acts-more .created-note, .lane-row .acts .created-note { display: none; }
 /* A phone's way to the hull and to Hide; a desk presses the row's own. Scoped,
    so the small button's own display does not bring them back at a desk. */
@@ -654,7 +654,7 @@ button.hull.is-empty::before { content: 'Add hull'; opacity: .45; }
 }
 .job.is-open .acts-more { display: flex; }
 .job .acts-more > * { order: 4; }
-.job .acts-more > :is(.created-note, .erp-note, .po-note, .plinth) { order: 1; margin-right: 10px; }
+.job .acts-more > :is(.created-note, .so-note, .erp-note, .po-note, .plinth) { order: 1; margin-right: 10px; }
 .job .acts-more::before { content: ""; flex-basis: 100%; height: 0; order: 3; }
 .job .acts-more > .am-end { order: 5; margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
 .job:has(.acts button) { cursor: pointer; }
@@ -1978,27 +1978,27 @@ button.g-cat { cursor: pointer; }
    holds against its limits, and the days the workshop is shut. Screen only.
    ========================================================================== */
 /* A product's colour: the stripe on a tile, and nowhere else. The scheduler's
-   own, from her workbook's legend, toned for each theme: her white (no fill)
-   is no stripe, her black the theme's ink. Launchers, garage doors and
-   boarding ladders, which she draws with the lifter parts, have their own
-   here; a part is its product's colour, paler, as she draws it. Red, amber
-   and green keep the meanings they have on the rest of the board
-   (Pete, 15 and 16 Dec 2026). */
+   own, from her workbook's legend, toned for each theme. Her white and her
+   black are white and black in both themes: helm seat boxes white, chocks
+   black (17 Dec 2026). Launchers, garage doors and boarding ladders, which
+   she draws with the lifter parts, have their own here; a part is its
+   product's colour, paler, as she draws it. Red, amber and green keep the
+   meanings they have on the rest of the board (Pete, 15 and 16 Dec 2026). */
 :root {
-  --rg-stl: #a48de6; --rg-sgd: #e59ac0; --rg-swd: #c9743a; --rg-stc: #f5f4f0;
+  --rg-stl: #a48de6; --rg-sgd: #e59ac0; --rg-swd: #c9743a; --rg-stc: #000000;
   --rg-sl: #a6a6a6;  --rg-sbl: #46b8a8; --rg-srl: #70ad47; --rg-sdc: #ffc000;
-  --rg-st: #5b9bd5;  --rg-other: #cdb48a;
+  --rg-st: #5b9bd5;  --rg-shc: #ffffff; --rg-other: #cdb48a;
 }
 @media screen {
   :root[data-theme="workshop"] {
-    --rg-stl: #6d51c9; --rg-sgd: #c2457f; --rg-swd: #c65911; --rg-stc: #1a1a18;
+    --rg-stl: #6d51c9; --rg-sgd: #c2457f; --rg-swd: #c65911;
     --rg-sl: #8c8c8c;  --rg-sbl: #138a7a; --rg-srl: #548235; --rg-sdc: #e0a800;
     --rg-st: #2e75b6;  --rg-other: #a88b5a;
   }
 }
 .rg-stl { --rg: var(--rg-stl); }   .rg-sgd { --rg: var(--rg-sgd); }   .rg-swd { --rg: var(--rg-swd); }
 .rg-stc { --rg: var(--rg-stc); }   .rg-sl { --rg: var(--rg-sl); }     .rg-sbl { --rg: var(--rg-sbl); }
-.rg-shc { --rg: transparent; }     .rg-srl { --rg: var(--rg-srl); }   .rg-sdc { --rg: var(--rg-sdc); }
+.rg-shc { --rg: var(--rg-shc); }   .rg-srl { --rg: var(--rg-srl); }   .rg-sdc { --rg: var(--rg-sdc); }
 .rg-st { --rg: var(--rg-st); }     .rg-other { --rg: var(--rg-other); }
 
 /* By category or by week: one choice, its two buttons joined. */
@@ -2092,6 +2092,8 @@ button.g-cat { cursor: pointer; }
   font-size: 12px; line-height: 1.35; color: var(--text3);
 }
 .g-tile.rg-part, .k-tile.rg-part { box-shadow: inset 4px 0 0 color-mix(in srgb, var(--rg) 45%, var(--surface)); }
+/* A white stripe on a white card would be none: a hairline draws its inner edge. */
+.g-tile.rg-shc, .k-tile.rg-shc { box-shadow: inset 4px 0 0 var(--rg), inset 5px 0 0 var(--border2); }
 .gt-name {
   color: var(--text); font-size: 13.5px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden;
@@ -2099,9 +2101,10 @@ button.g-cat { cursor: pointer; }
 .gt-cat { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; color: var(--text2); }
 .gt-cat .part-chip { margin-left: 0; }
 .gt-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.gt-foot { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; margin-top: 3px; }
+.gt-foot { margin-top: 3px; }
 .gt-due { color: var(--text2); font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.gt-status { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The status on a line of its own, under the day, and never cut short. */
+.gt-status { overflow-wrap: anywhere; }
 /* Past due, and due this week, as the bars and the list say them. */
 .g-tile.is-late { border-color: color-mix(in srgb, var(--red-text) 60%, var(--border)); }
 .g-tile.is-late .gt-due { color: var(--red-text); }
@@ -2820,7 +2823,7 @@ body.role-sales .sk-side > :is(hr, .sk-key) { display: none; }
   }
   .job.is-open .acts-more { display: grid; }
   .job .acts-more::before { display: none; }
-  .job .acts-more > :is(.created-note, .erp-note, .po-note, .plinth) { grid-column: 1 / -1; margin: 0; }
+  .job .acts-more > :is(.created-note, .so-note, .erp-note, .po-note, .plinth) { grid-column: 1 / -1; margin: 0; }
   .job .acts-more > .am-end { display: contents; }
   .job .acts-more .st { grid-column: 1 / -1; order: 2; margin: 0; }
   .job .acts-more .st .st-select { width: 100%; max-width: none; }

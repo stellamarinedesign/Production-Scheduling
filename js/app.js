@@ -44,7 +44,7 @@ import { createReview } from './import-review.js';
 import { startup, keepWatch, deviceCache, recallSession, rememberSession, forgetDevice, hold, isHeld } from './boot.js';
 import { isConfigured } from './firebase.js';
 import './press.js';
-import { boardHead, createdCell, createdNote, poNote, erpNote, statusNote, whenWords, historyColumns, historyHead, historyRowClass } from './board-columns.js';
+import { boardHead, createdCell, createdNote, poNote, soNote, erpNote, statusNote, whenWords, historyColumns, historyHead, historyRowClass } from './board-columns.js';
 import { collapseScope, anyShut, toggleAll, historyKey, toggleRow } from './collapse.js';
 import { floorBoard, floorSignature, shareSignature } from './floor-board.js';
 import { wireBoardShell, sideLabel, fillRecord } from './board-shell.js';
@@ -2321,9 +2321,12 @@ function jobRow(j, { full = false, open = openRows.has(j.prod_no), onToggle = nu
   row.append(acts);
 
   const fold = el('span', 'acts-more');
-  // The PO and the created date, where the screen has no room for their columns.
+  // The PO and the created date, where the screen has no room for their
+  // columns; the sales order, which has none, always.
   const po = poNote(j);
   if (po) fold.append(po);
+  const so = soNote(j);
+  if (so) fold.append(so);
   const created = createdNote(j);
   if (created) fold.append(created);
   // Read, not edited: the status as text, and none of the tools.

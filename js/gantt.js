@@ -870,9 +870,13 @@ export const WEEK_PX = 140;
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const rank = (c) => { const i = CATEGORY_ORDER.indexOf(c); return i < 0 ? CATEGORY_ORDER.length : i; };
-/** A week's tiles in the board's range order, then by the day each is due. */
-const byRange = (list) => [...list].sort((a, b) => rank(a.category) - rank(b.category)
-  || String(a.end_date ?? '').localeCompare(String(b.end_date ?? ''))
+/**
+ * A week's tiles by the day each is due, earliest first, as the scheduler
+ * reads them; on the same day, in the board's range order (17 Dec 2026).
+ */
+const dueOf = (j) => String(j.end_date ?? j.due_date ?? '');
+const byDue = (list) => [...list].sort((a, b) => dueOf(a).localeCompare(dueOf(b))
+  || rank(a.category) - rank(b.category)
   || String(a.prod_no).localeCompare(String(b.prod_no)));
 
 function drawByWeek(ctx) {
@@ -942,15 +946,21 @@ function drawByWeek(ctx) {
     if (partChips && j.part_order) cat.append(el('span', 'part-chip', 'PART'));
     t.append(cat);
     t.append(el('span', 'gt-line', [j.prod_no, j.hull].filter(Boolean).join(' · ')));
+    // The sales order under its production number, as the ERP writes it: it
+    // carries its own letters (17 Dec 2026).
+    if (j.sales_order) t.append(el('span', 'gt-line gt-so', j.sales_order));
     const who = [j.customer, j.customer_po ? `PO ${j.customer_po}` : ''].filter(Boolean).join(' · ');
     if (who) t.append(el('span', 'gt-line', who));
     const e = toDateOnly(j.end_date ?? j.due_date);
     const day = e ? `${DAYS[new Date(utc(e)).getUTCDay()]} ${shortDay(e, asOf)}` : '';
+    // The day it is due, and under it the status: beside the day there was no
+    // room for it, and it was cut short.
     const foot = el('span', 'gt-foot');
     const due = el('span', 'gt-due', day);
     if (mark) due.title = mark === 'late' ? 'Past due' : 'Due this week';
-    foot.append(due, el('span', 'gt-status', j.status ?? ''));
+    foot.append(due);
     t.append(foot);
+    if (j.status) t.append(el('span', 'gt-status', j.status));
     pressable(j, t, t, `${j.prod_no}, ${jobTitle(j)}, due ${day}`, `tile:${j.prod_no}`);
     return t;
   };
@@ -970,7 +980,7 @@ function drawByWeek(ctx) {
     const col = el('div', `g-wk-col${w.thisWeek ? ' is-now' : ''}${w.past ? ' is-past' : ''}`);
     col.setAttribute('aria-label', `Week ${w.iso.week}, ${weekDates(w)}`);
     if (w.thisWeek) col.setAttribute('aria-current', 'date');
-    col.append(...byRange(w.jobs).map(tile));
+    col.append(...byDue(w.jobs).map(tile));
     cols.append(col);
   }
   row.append(gutter, cols);

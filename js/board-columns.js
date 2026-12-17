@@ -113,6 +113,12 @@ export const statusNote = (j) => (j?.status ? el('span', 'erp-note st-note', `St
 export const poNote = (j) => (j?.customer_po ? el('span', 'created-note po-note', `PO: ${j.customer_po}`) : null);
 
 /**
+ * The sales order among the folded notes, at every width: it has no column.
+ * Null when there is none, as on a stock build (17 Dec 2026).
+ */
+export const soNote = (j) => (j?.sales_order ? el('span', 'so-note', `Sales order: ${j.sales_order}`) : null);
+
+/**
  * What the ERP says, among the folded controls, where a person has said
  * otherwise: it was in a tooltip, which a finger cannot open. Null when nobody has.
  */
